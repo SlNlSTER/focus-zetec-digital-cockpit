@@ -1,6 +1,7 @@
 import {
   DEFAULT_WARNINGS,
   type ConnectionState,
+  type DataOrigin,
   type GearValue,
   type ProcessedTelemetry,
   type RawTelemetryFrame,
@@ -215,6 +216,9 @@ export function createEmptyProcessedTelemetry(
       driveTimeSec: 0,
     },
     source,
+    dataOrigin: source === "websocket" ? "unknown" : "simulated",
+    providerId:
+      source === "websocket" ? "external-websocket" : "browser-simulated-ecoboost",
     connectionState,
     lastFrameAt: 0,
     frameAgeMs: Infinity,
@@ -353,6 +357,19 @@ export function processTelemetryFrame(
     missingCount,
   );
 
+  const dataOrigin: DataOrigin =
+    frame.dataOrigin === "simulated" || frame.dataOrigin === "vehicle"
+      ? frame.dataOrigin
+      : source === "websocket"
+        ? "unknown"
+        : "simulated";
+  const providerId =
+    typeof frame.providerId === "string" && frame.providerId.trim().length > 0
+      ? frame.providerId
+      : source === "websocket"
+        ? "external-websocket"
+        : "browser-simulated-ecoboost";
+
   return {
     speedMph,
     rpm,
@@ -366,6 +383,8 @@ export function processTelemetryFrame(
     warnings,
     trip,
     source,
+    dataOrigin,
+    providerId,
     connectionState,
     lastFrameAt: effectiveTime,
     frameAgeMs,

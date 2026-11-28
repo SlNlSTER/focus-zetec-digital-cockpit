@@ -100,6 +100,29 @@ describe("Telemetry validation and fault detection", () => {
     expect(hotLowFuel.warnings.coolantTemp).toBe(true);
     expect(hotLowFuel.warnings.lowFuel).toBe(true);
   });
+
+  it("labels simulated telemetry explicitly and separates it from vehicle or unlabelled frames", () => {
+    const now = 30_000;
+    const empty = createEmptyProcessedTelemetry("websocket", "connected", now);
+    const simulatedFrame = processTelemetryFrame(
+      { timestamp: now, dataOrigin: "simulated", providerId: "simulated-focus-mk35-ecoboost", speedMph: 20 },
+      empty,
+      now,
+      "websocket",
+      "connected",
+    );
+    expect(simulatedFrame.dataOrigin).toBe("simulated");
+    expect(simulatedFrame.providerId).toBe("simulated-focus-mk35-ecoboost");
+
+    const unlabelledFrame = processTelemetryFrame(
+      { timestamp: now, speedMph: 20 },
+      empty,
+      now,
+      "websocket",
+      "connected",
+    );
+    expect(unlabelledFrame.dataOrigin).toBe("unknown");
+  });
 });
 
 describe("EcoBoost 1.0 simulator physics", () => {

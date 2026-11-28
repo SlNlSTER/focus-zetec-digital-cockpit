@@ -36,6 +36,8 @@ const FAULT_SIGNALS: { key: SignalKey; label: string }[] = [
   { key: "boostPsi", label: "Boost" },
   { key: "coolantTempC", label: "Coolant" },
   { key: "fuelLevelPct", label: "Fuel" },
+  { key: "rangeMiles", label: "Range" },
+  { key: "outsideTempC", label: "Ext Temp" },
   { key: "gear", label: "Gear" },
 ];
 const FAULT_MODES: FaultInjectionMode[] = ["none", "stale", "invalid", "missing"];
@@ -65,6 +67,7 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
     wsUrl,
     setWsUrl,
     wsStatusMessage,
+    reconnectWebSocket,
     scenario,
     setScenario,
     overrides,
@@ -112,6 +115,16 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
             </span>
             <span className="cluster-mono font-bold uppercase text-primary">
               {telemetry.overallHealth} · {telemetry.connectionState}
+            </span>
+          </div>
+          <div className="cluster-mono text-[11px] flex items-center justify-between">
+            <span className="text-muted-foreground truncate">{telemetry.providerId}</span>
+            <span className="px-1.5 py-0.5 rounded bg-secondary border border-border font-bold uppercase text-foreground">
+              {telemetry.dataOrigin === "simulated"
+                ? "SIMULATED DATA"
+                : telemetry.dataOrigin === "vehicle"
+                  ? "VEHICLE DATA"
+                  : "UNLABELLED"}
             </span>
           </div>
           <div className="cluster-mono text-[11px] text-muted-foreground flex justify-between">
@@ -188,14 +201,23 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
             ))}
           </div>
           {source === "websocket" && (
-            <input
-              type="text"
-              value={wsUrl}
-              onChange={(e) => setWsUrl(e.target.value)}
-              placeholder="ws://localhost:8765/telemetry"
-              aria-label="WebSocket Telemetry URL"
-              className="w-full px-2.5 py-1.5 rounded-md bg-background border border-input cluster-mono text-xs text-foreground"
-            />
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={wsUrl}
+                onChange={(e) => setWsUrl(e.target.value)}
+                placeholder="ws://localhost:8765/ws/telemetry"
+                aria-label="WebSocket Telemetry URL"
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-background border border-input cluster-mono text-xs text-foreground"
+              />
+              <button
+                type="button"
+                onClick={reconnectWebSocket}
+                className="px-2.5 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 border border-border font-semibold text-foreground shrink-0"
+              >
+                Reconnect
+              </button>
+            </div>
           )}
         </section>
 
@@ -285,6 +307,15 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
             value={overrides.fuelLevelPct ?? Math.round(telemetry.fuelLevelPct.value ?? 75)}
             active={overrides.fuelLevelPct !== undefined}
             onChange={(v) => setOverrides({ ...overrides, fuelLevelPct: v })}
+          />
+          <SliderOverride
+            label="Est. Range (MI)"
+            min={0}
+            max={600}
+            step={5}
+            value={overrides.rangeMiles ?? Math.round(telemetry.rangeMiles.value ?? 320)}
+            active={overrides.rangeMiles !== undefined}
+            onChange={(v) => setOverrides({ ...overrides, rangeMiles: v })}
           />
           <SliderOverride
             label="Outside Temp (°C)"

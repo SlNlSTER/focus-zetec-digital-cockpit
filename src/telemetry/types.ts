@@ -1,5 +1,7 @@
 export type SignalStatus = "valid" | "stale" | "invalid" | "missing";
 
+export type DataOrigin = "simulated" | "vehicle" | "unknown";
+
 export type GearValue = "P" | "R" | "N" | "1" | "2" | "3" | "4" | "5" | "6";
 
 export type ShiftHint = "up" | "down" | "none";
@@ -61,6 +63,9 @@ export interface TripComputerData {
 
 export interface RawTelemetryFrame {
   timestamp?: unknown;
+  sequence?: unknown;
+  dataOrigin?: unknown;
+  providerId?: unknown;
   speedMph?: unknown;
   rpm?: unknown;
   boostPsi?: unknown;
@@ -89,6 +94,8 @@ export interface ProcessedTelemetry {
   warnings: WarningLightsState;
   trip: TripComputerData;
   source: TelemetrySource;
+  dataOrigin: DataOrigin;
+  providerId: string;
   connectionState: ConnectionState;
   lastFrameAt: number;
   frameAgeMs: number;
@@ -106,6 +113,7 @@ export interface ManualOverrides {
   boostPsi?: number;
   coolantTempC?: number;
   fuelLevelPct?: number;
+  rangeMiles?: number;
   outsideTempC?: number;
   gear?: GearValue;
 }

@@ -193,7 +193,9 @@ export class EcoBoostSimulator {
     const effectiveGear: GearValue =
       this.overrides.gear ?? (this.gearNum === 0 ? "N" : (String(this.gearNum) as GearValue));
 
-    const rangeMiles = Math.round((effectiveFuel / 100) * TANK_CAPACITY_GAL_UK * this.avgMpg);
+    const rangeMiles =
+      this.overrides.rangeMiles ??
+      Math.round((effectiveFuel / 100) * TANK_CAPACITY_GAL_UK * this.avgMpg);
 
     const shiftHint: ShiftHint =
       effectiveGear !== "N" && effectiveGear !== "P" && effectiveGear !== "R"
@@ -220,6 +222,8 @@ export class EcoBoostSimulator {
 
     const frame: RawTelemetryFrame = {
       timestamp: now,
+      dataOrigin: "simulated",
+      providerId: "browser-simulated-ecoboost",
       speedMph: this.applyFault("speedMph", Number(effectiveSpeed.toFixed(1))),
       rpm: this.applyFault("rpm", Math.round(effectiveRpm)),
       boostPsi: this.applyFault("boostPsi", Number(effectiveBoost.toFixed(1))),

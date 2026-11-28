@@ -41,7 +41,7 @@ The cluster **never silently displays outdated or invalid readings as current**:
 
 ## WebSocket Telemetry Protocol
 
-Select **Live WebSocket** in the Bench Testing Console (`D` key) and point to your local Pi 5 or bench server (default `ws://localhost:8765/telemetry`).
+Select **Live WebSocket** in the Bench Testing Console (`D` key) and point to the local Python FastAPI backend (`backend/run.py`) at `ws://localhost:8765/ws/telemetry`.
 
 Send UTF-8 JSON frames at 20–60 Hz:
 

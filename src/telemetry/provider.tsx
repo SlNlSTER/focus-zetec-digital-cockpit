@@ -32,6 +32,9 @@ import {
 } from "./validator";
 import { TelemetryWebSocketClient } from "./websocket-client";
 
+const WS_URL_STORAGE_KEY = "focus_cluster_ws_url";
+export const DEFAULT_WS_URL = "ws://localhost:8765/ws/telemetry";
+
 export interface TelemetryContextValue {
   telemetry: ProcessedTelemetry;
   theme: ClusterTheme;
@@ -41,6 +44,7 @@ export interface TelemetryContextValue {
   wsUrl: string;
   setWsUrl: (url: string) => void;
   wsStatusMessage: string | null;
+  reconnectWebSocket: () => void;
   scenario: DriveScenario;
   setScenario: (scenario: DriveScenario) => void;
   overrides: ManualOverrides;
@@ -60,13 +64,39 @@ const TelemetryContext = createContext<TelemetryContextValue | null>(null);
 export function TelemetryProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ClusterTheme>("normal");
   const [source, setSource] = useState<TelemetrySource>("simulator");
-  const [wsUrl, setWsUrl] = useState("ws://localhost:8765/telemetry");
+  const [wsUrl, setWsUrlState] = useState(DEFAULT_WS_URL);
+  const [wsReconnectNonce, setWsReconnectNonce] = useState(0);
   const [wsStatusMessage, setWsStatusMessage] = useState<string | null>(null);
   const [scenario, setScenarioState] = useState<DriveScenario>("city");
   const [overrides, setOverridesState] = useState<ManualOverrides>({});
   const [faultInjections, setFaultInjectionsState] = useState<FaultInjections>({});
   const [warningOverrides, setWarningOverridesState] = useState<Partial<WarningLightsState>>({});
   const [feedFrozen, setFeedFrozenState] = useState(false);
+
+  // Restore saved WebSocket endpoint after hydration (never during SSR)
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(WS_URL_STORAGE_KEY);
+      if (saved && saved.trim().length > 0) {
+        setWsUrlState(saved.trim());
+      }
+    } catch {
+      // Ignore storage access errors in restricted kiosk profiles
+    }
+  }, []);
+
+  const setWsUrl = useCallback((url: string) => {
+    setWsUrlState(url);
+    try {
+      window.localStorage.setItem(WS_URL_STORAGE_KEY, url.trim());
+    } catch {
+      // Ignore storage write errors
+    }
+  }, []);
+
+  const reconnectWebSocket = useCallback(() => {
+    setWsReconnectNonce((n) => n + 1);
+  }, []);
 
   const simRef = useRef<EcoBoostSimulator | null>(null);
   if (!simRef.current) {
@@ -230,7 +260,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       clearInterval(watchdog);
       client.disconnect();
     };
-  }, [source, wsUrl, ingestFrame]);
+  }, [source, wsUrl, wsReconnectNonce, ingestFrame]);
 
   const value = useMemo<TelemetryContextValue>(
     () => ({
@@ -242,6 +272,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       wsUrl,
       setWsUrl,
       wsStatusMessage,
+      reconnectWebSocket,
       scenario,
       setScenario,
       overrides,
@@ -260,7 +291,9 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       theme,
       source,
       wsUrl,
+      setWsUrl,
       wsStatusMessage,
+      reconnectWebSocket,
       scenario,
       setScenario,
       overrides,
