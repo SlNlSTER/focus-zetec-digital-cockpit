@@ -1,0 +1,480 @@
+import { X, RotateCcw, Radio, AlertTriangle, Gauge } from "lucide-react";
+import { useTelemetry } from "@/telemetry/provider";
+import type {
+  ClusterTheme,
+  DriveScenario,
+  FaultInjectionMode,
+  GearValue,
+  SignalKey,
+  TelemetrySource,
+  WarningLightsState,
+} from "@/telemetry/types";
+
+interface DeveloperPanelProps {
+  open: boolean;
+  onClose: () => void;
+  onReplayStartup: () => void;
+}
+
+const THEMES: ClusterTheme[] = ["normal", "sport", "eco", "night"];
+const SOURCES: { id: TelemetrySource; label: string }[] = [
+  { id: "simulator", label: "Simulator" },
+  { id: "ws-loopback", label: "WS Loopback" },
+  { id: "websocket", label: "Live WebSocket" },
+];
+const SCENARIOS: { id: DriveScenario; label: string }[] = [
+  { id: "city", label: "City" },
+  { id: "motorway", label: "Motorway" },
+  { id: "spirited", label: "Spirited" },
+  { id: "idle", label: "Idle" },
+  { id: "coldStart", label: "Cold Start" },
+];
+const GEARS: GearValue[] = ["P", "R", "N", "1", "2", "3", "4", "5", "6"];
+const FAULT_SIGNALS: { key: SignalKey; label: string }[] = [
+  { key: "speedMph", label: "Speed" },
+  { key: "rpm", label: "RPM" },
+  { key: "boostPsi", label: "Boost" },
+  { key: "coolantTempC", label: "Coolant" },
+  { key: "fuelLevelPct", label: "Fuel" },
+  { key: "gear", label: "Gear" },
+];
+const FAULT_MODES: FaultInjectionMode[] = ["none", "stale", "invalid", "missing"];
+const WARNING_KEYS: { key: keyof WarningLightsState; label: string }[] = [
+  { key: "checkEngine", label: "MIL / Engine" },
+  { key: "oilPressure", label: "Oil Pressure" },
+  { key: "battery", label: "Battery" },
+  { key: "coolantTemp", label: "Coolant Hot" },
+  { key: "abs", label: "ABS" },
+  { key: "tractionControl", label: "ESC" },
+  { key: "tpms", label: "TPMS" },
+  { key: "seatbelt", label: "Seatbelt" },
+  { key: "parkingBrake", label: "Park Brake" },
+  { key: "lowFuel", label: "Low Fuel" },
+  { key: "highBeam", label: "High Beam" },
+  { key: "turnLeft", label: "Turn Left" },
+  { key: "turnRight", label: "Turn Right" },
+];
+
+export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPanelProps) {
+  const {
+    telemetry,
+    theme,
+    setTheme,
+    source,
+    setSource,
+    wsUrl,
+    setWsUrl,
+    wsStatusMessage,
+    scenario,
+    setScenario,
+    overrides,
+    setOverrides,
+    faultInjections,
+    setFaultInjections,
+    warningOverrides,
+    setWarningOverrides,
+    feedFrozen,
+    setFeedFrozen,
+    resetTrip,
+  } = useTelemetry();
+
+  if (!open) return null;
+
+  const hasOverrides = Object.keys(overrides).length > 0;
+  const hasFaults = feedFrozen || Object.values(faultInjections).some((m) => m && m !== "none");
+
+  return (
+    <aside
+      aria-label="Developer Bench Testing Panel"
+      className="fixed inset-y-0 right-0 z-50 w-full max-w-[400px] bg-card/95 backdrop-blur-md border-l border-border text-card-foreground shadow-2xl flex flex-col"
+    >
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+        <div className="flex items-center gap-2">
+          <Gauge className="w-4 h-4 text-primary" />
+          <h2 className="text-sm font-bold tracking-wider uppercase">Bench Testing Console</h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close Developer Panel"
+          className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
+        {/* Telemetry Health Status */}
+        <section className="p-3 rounded-lg bg-secondary/50 border border-border space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold uppercase tracking-wider text-muted-foreground">
+              Pipeline Health
+            </span>
+            <span className="cluster-mono font-bold uppercase text-primary">
+              {telemetry.overallHealth} · {telemetry.connectionState}
+            </span>
+          </div>
+          <div className="cluster-mono text-[11px] text-muted-foreground flex justify-between">
+            <span>
+              Faults: {telemetry.faultCount} · Stale: {telemetry.staleCount} · Missing:{" "}
+              {telemetry.missingCount}
+            </span>
+            <span>
+              Age: {Number.isFinite(telemetry.frameAgeMs) ? `${Math.round(telemetry.frameAgeMs)}ms` : "--"}
+            </span>
+          </div>
+          {wsStatusMessage && (
+            <div className="cluster-mono text-[11px] text-muted-foreground truncate">
+              {wsStatusMessage}
+            </div>
+          )}
+        </section>
+
+        {/* Theme & Startup */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+              Cluster Theme
+            </h3>
+            <button
+              type="button"
+              onClick={onReplayStartup}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Replay Startup
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {THEMES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTheme(t)}
+                className={`py-1.5 rounded-md font-semibold uppercase tracking-wider border transition-colors ${
+                  theme === t
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-secondary/60 text-secondary-foreground border-border hover:bg-secondary"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Telemetry Data Source */}
+        <section className="space-y-2">
+          <div className="flex items-center gap-1.5">
+            <Radio className="w-3.5 h-3.5 text-primary" />
+            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+              Telemetry Source
+            </h3>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {SOURCES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setSource(s.id)}
+                className={`py-1.5 px-2 rounded-md font-semibold border transition-colors ${
+                  source === s.id
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "bg-secondary/60 text-secondary-foreground border-border hover:bg-secondary"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          {source === "websocket" && (
+            <input
+              type="text"
+              value={wsUrl}
+              onChange={(e) => setWsUrl(e.target.value)}
+              placeholder="ws://localhost:8765/telemetry"
+              aria-label="WebSocket Telemetry URL"
+              className="w-full px-2.5 py-1.5 rounded-md bg-background border border-input cluster-mono text-xs text-foreground"
+            />
+          )}
+        </section>
+
+        {/* Drive Scenarios */}
+        {source !== "websocket" && (
+          <section className="space-y-2">
+            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+              Drive Scenario (1.0 EcoBoost)
+            </h3>
+            <div className="grid grid-cols-3 gap-1.5">
+              {SCENARIOS.map((sc) => (
+                <button
+                  key={sc.id}
+                  type="button"
+                  onClick={() => setScenario(sc.id)}
+                  className={`py-1.5 rounded-md font-semibold border transition-colors ${
+                    scenario === sc.id
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary/60 text-secondary-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {sc.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Manual Signal Overrides */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+              Manual Signal Overrides
+            </h3>
+            {hasOverrides && (
+              <button
+                type="button"
+                onClick={() => setOverrides({})}
+                className="text-[11px] text-primary hover:underline"
+              >
+                Clear All
+              </button>
+            )}
+          </div>
+
+          <SliderOverride
+            label="Speed (MPH)"
+            min={0}
+            max={140}
+            step={1}
+            value={overrides.speedMph ?? Math.round(telemetry.speedMph.value ?? 0)}
+            active={overrides.speedMph !== undefined}
+            onChange={(v) => setOverrides({ ...overrides, speedMph: v })}
+          />
+          <SliderOverride
+            label="Engine RPM"
+            min={0}
+            max={7000}
+            step={50}
+            value={overrides.rpm ?? Math.round(telemetry.rpm.value ?? 850)}
+            active={overrides.rpm !== undefined}
+            onChange={(v) => setOverrides({ ...overrides, rpm: v })}
+          />
+          <SliderOverride
+            label="Turbo Boost (PSI)"
+            min={-10}
+            max={20}
+            step={0.5}
+            value={overrides.boostPsi ?? Number((telemetry.boostPsi.value ?? 0).toFixed(1))}
+            active={overrides.boostPsi !== undefined}
+            onChange={(v) => setOverrides({ ...overrides, boostPsi: v })}
+          />
+          <SliderOverride
+            label="Coolant (°C)"
+            min={40}
+            max={130}
+            step={1}
+            value={overrides.coolantTempC ?? Math.round(telemetry.coolantTempC.value ?? 90)}
+            active={overrides.coolantTempC !== undefined}
+            onChange={(v) => setOverrides({ ...overrides, coolantTempC: v })}
+          />
+          <SliderOverride
+            label="Fuel Level (%)"
+            min={0}
+            max={100}
+            step={1}
+            value={overrides.fuelLevelPct ?? Math.round(telemetry.fuelLevelPct.value ?? 75)}
+            active={overrides.fuelLevelPct !== undefined}
+            onChange={(v) => setOverrides({ ...overrides, fuelLevelPct: v })}
+          />
+          <SliderOverride
+            label="Outside Temp (°C)"
+            min={-15}
+            max={45}
+            step={0.5}
+            value={overrides.outsideTempC ?? Number((telemetry.outsideTempC.value ?? 14.5).toFixed(1))}
+            active={overrides.outsideTempC !== undefined}
+            onChange={(v) => setOverrides({ ...overrides, outsideTempC: v })}
+          />
+
+          <div className="space-y-1">
+            <span className="text-muted-foreground">Gear Override</span>
+            <div className="grid grid-cols-9 gap-1">
+              {GEARS.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setOverrides({ ...overrides, gear: g })}
+                  className={`py-1 rounded font-bold border ${
+                    overrides.gear === g
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-secondary/60 text-secondary-foreground border-border"
+                  }`}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Fault Injection (Stale / Invalid / Missing) */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-destructive" />
+              <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+                Fault Injection
+              </h3>
+            </div>
+            {hasFaults && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedFrozen(false);
+                  setFaultInjections({});
+                }}
+                className="text-[11px] text-primary hover:underline"
+              >
+                Clear Faults
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setFeedFrozen(!feedFrozen)}
+            className={`w-full py-1.5 rounded-md font-semibold border transition-colors ${
+              feedFrozen
+                ? "bg-destructive text-destructive-foreground border-destructive"
+                : "bg-secondary/60 text-secondary-foreground border-border hover:bg-secondary"
+            }`}
+          >
+            {feedFrozen ? "Feed Frozen (Stale Triggered) — Click to Resume" : "Freeze Entire Telemetry Feed"}
+          </button>
+
+          <div className="space-y-1.5">
+            {FAULT_SIGNALS.map(({ key, label }) => {
+              const activeMode = faultInjections[key] ?? "none";
+              return (
+                <div key={key} className="flex items-center justify-between gap-2">
+                  <span className="w-16 text-muted-foreground font-medium">{label}</span>
+                  <div className="grid grid-cols-4 gap-1 flex-1">
+                    {FAULT_MODES.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setFaultInjections({ ...faultInjections, [key]: m })}
+                        className={`py-1 rounded text-[10px] font-semibold uppercase border ${
+                          activeMode === m
+                            ? m === "none"
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-destructive text-destructive-foreground border-destructive"
+                            : "bg-secondary/40 text-muted-foreground border-border"
+                        }`}
+                      >
+                        {m === "none" ? "OK" : m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Warning Light Toggles */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+              Warning Telltales
+            </h3>
+            {Object.values(warningOverrides).some(Boolean) && (
+              <button
+                type="button"
+                onClick={() => setWarningOverrides({})}
+                className="text-[11px] text-primary hover:underline"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {WARNING_KEYS.map(({ key, label }) => {
+              const active = Boolean(warningOverrides[key]);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setWarningOverrides({ ...warningOverrides, [key]: !active })}
+                  className={`py-1.5 px-2 rounded text-left font-medium border transition-colors ${
+                    active
+                      ? "bg-destructive/90 text-destructive-foreground border-destructive"
+                      : "bg-secondary/40 text-secondary-foreground border-border hover:bg-secondary"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Trip Reset */}
+        <section className="flex gap-2 pt-2 border-t border-border">
+          <button
+            type="button"
+            onClick={() => resetTrip("tripA")}
+            className="flex-1 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 font-semibold border border-border"
+          >
+            Reset Trip A
+          </button>
+          <button
+            type="button"
+            onClick={() => resetTrip("tripB")}
+            className="flex-1 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 font-semibold border border-border"
+          >
+            Reset Trip B
+          </button>
+        </section>
+      </div>
+    </aside>
+  );
+}
+
+function SliderOverride({
+  label,
+  min,
+  max,
+  step,
+  value,
+  active,
+  onChange,
+}: {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  active: boolean;
+  onChange: (val: number) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between">
+        <span className={active ? "text-primary font-semibold" : "text-muted-foreground"}>
+          {label}
+        </span>
+        <span className="cluster-mono font-semibold text-foreground">{value}</span>
+      </div>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-primary cursor-pointer"
+      />
+    </div>
+  );
+}

@@ -1,23 +1,33 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { InstrumentCluster } from "@/components/cluster/InstrumentCluster";
+import { TelemetryProvider } from "@/telemetry/provider";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  head: () => ({
+    meta: [
+      { title: "Focus Mk3.5 1.0 EcoBoost — Digital Instrument Cluster" },
+      {
+        name: "description",
+        content:
+          "Offline 1920x720 automotive digital instrument cluster prototype inspired by the 2017 Ford Focus Mk3.5 Zetec 1.0 EcoBoost.",
+      },
+      { property: "og:title", content: "Focus Mk3.5 1.0 EcoBoost — Digital Instrument Cluster" },
+      {
+        property: "og:description",
+        content:
+          "Offline 1920x720 automotive digital instrument cluster prototype inspired by the 2017 Ford Focus Mk3.5 Zetec 1.0 EcoBoost.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
 function Index() {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
+    <TelemetryProvider>
+      <InstrumentCluster />
+    </TelemetryProvider>
   );
 }

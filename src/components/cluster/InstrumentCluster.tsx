@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { SlidersHorizontal } from "lucide-react";
+import { useTelemetry } from "@/telemetry/provider";
+import type { ClusterTheme, TripMode } from "@/telemetry/types";
+import { BoostFuelGauge } from "./BoostFuelGauge";
+import { CenterMfd } from "./CenterMfd";
+import { DeveloperPanel } from "./DeveloperPanel";
+import { StartupOverlay } from "./StartupOverlay";
+import { TachometerGauge } from "./TachometerGauge";
+import { WarningLightBar } from "./WarningLightBar";
+
+const CLUSTER_WIDTH = 1920;
+const CLUSTER_HEIGHT = 720;
+const STARTUP_DURATION_MS = 2600;
+const TRIP_MODES: TripMode[] = ["tripA", "tripB", "fuelEconomy", "odometer"];
+const THEME_KEYS: Record<string, ClusterTheme> = {
+  "1": "normal",
+  "2": "sport",
+  "3": "eco",
+  "4": "night",
+};
+
+export function InstrumentCluster() {
+  const { telemetry, theme, setTheme } = useTelemetry();
+  const [scale, setScale] = useState(1);
+  const [devOpen, setDevOpen] = useState(false);
+  const [tripModeIndex, setTripModeIndex] = useState(0);
+  const [startupKey, setStartupKey] = useState(1);
+  const [startupActive, setStartupActive] = useState(true);
+  const [sweepProgress, setSweepProgress] = useState<number | null>(0);
+  const [lampCheck, setLampCheck] = useState(true);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+
+  // Fit 1920x720 cluster cleanly into any viewport (1:1 pixel-perfect on Pi 5 1920x720)
+  useEffect(() => {
+    const updateScale = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const nextScale = Math.min(vw / CLUSTER_WIDTH, vh / CLUSTER_HEIGHT);
+      setScale(nextScale > 0 ? nextScale : 1);
+    };
+    updateScale();
+    window.addEventListener("resize", updateScale);
+    return () => window.removeEventListener("resize", updateScale);
+  }, []);
+
+  // Ford-inspired ignition startup sweep (0 -> max -> 0) + telltale lamp check
+  useEffect(() => {
+    let rafId = 0;
+    const startTime = performance.now();
+    setStartupActive(true);
+    setLampCheck(true);
+
+    const animate = (now: number) => {
+      const elapsed = now - startTime;
+      if (elapsed >= STARTUP_DURATION_MS) {
+        setStartupActive(false);
+        setSweepProgress(null);
+        setLampCheck(false);
+        return;
+      }
+
+      // Lamp check stays illuminated during the first 1.85s
+      setLampCheck(elapsed < 1850);
+
+      // Needle sweep runs from 0.45s to 2.25s (0 -> 1 -> 0 smooth sine curve)
+      if (elapsed < 450) {
+        setSweepProgress(0);
+      } else if (elapsed <= 2250) {
+        const norm = (elapsed - 450) / 1800;
+        setSweepProgress(Math.sin(norm * Math.PI));
+      } else {
+        setSweepProgress(null);
+      }
+
+      rafId = requestAnimationFrame(animate);
+    };
+
+    rafId = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(rafId);
+  }, [startupKey]);
+
+  const replayStartup = useCallback(() => {
+    setStartupKey((k) => k + 1);
+  }, []);
+
+  const cycleTripMode = useCallback(() => {
+    setTripModeIndex((i) => (i + 1) % TRIP_MODES.length);
+  }, []);
+
+  // Keyboard shortcuts for bench testing without cluttering cluster UI
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      const key = e.key.toLowerCase();
+      if (key === "d") {
+        setDevOpen((prev) => !prev);
+      } else if (key === "t") {
+        cycleTripMode();
+      } else if (key === "r") {
+        replayStartup();
+      } else if (THEME_KEYS[key]) {
+        setTheme(THEME_KEYS[key]);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [cycleTripMode, replayStartup, setTheme]);
+
+  const faultSummary =
+    telemetry.overallHealth === "disconnected"
+      ? "TELEMETRY DISCONNECTED"
+      : telemetry.faultCount > 0
+        ? `SIGNAL FAULT (${telemetry.faultCount})`
+        : telemetry.staleCount > 0
+          ? `STALE DATA (${telemetry.staleCount})`
+          : telemetry.missingCount > 0
+            ? `MISSING SIGNAL (${telemetry.missingCount})`
+            : null;
+
+  const activeTripMode = TRIP_MODES[tripModeIndex] ?? "tripA";
+
+  return (
+    <main
+      ref={stageRef}
+      data-cluster-theme={theme}
+      className="relative flex items-center justify-center w-screen h-dvh overflow-hidden bg-cluster-bg text-cluster-fg"
+    >
+      {/* 1920 x 720 True Automotive Instrument Cluster Frame */}
+      <div
+        style={{
+          width: `${CLUSTER_WIDTH}px`,
+          height: `${CLUSTER_HEIGHT}px`,
+          transform: `scale(${scale})`,
+          transformOrigin: "center center",
+        }}
+        className="relative shrink-0 flex flex-col justify-between bg-cluster-bg overflow-hidden"
+      >
+        {/* Subtle automotive glass hood vignette */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 90% 80% at 50% 50%, transparent 55%, oklch(0.015 0.004 250 / 0.85) 100%)",
+          }}
+        />
+
+        {/* Top Factory Warning Light Strip */}
+        <WarningLightBar
+          warnings={telemetry.warnings}
+          lampCheck={lampCheck}
+          overallHealth={telemetry.overallHealth}
+          faultSummary={faultSummary}
+        />
+
+        {/* Main Three-Pod Instrument Layout: Tachometer | Center MFD | Turbo Boost & Fuel */}
+        <div className="relative z-10 flex items-center justify-between px-12 flex-1">
+          <TachometerGauge
+            rpm={telemetry.rpm}
+            coolantTempC={telemetry.coolantTempC}
+            sweepProgress={sweepProgress}
+          />
+
+          <CenterMfd
+            speedMph={telemetry.speedMph}
+            gear={telemetry.gear}
+            shiftHint={telemetry.shiftHint}
+            outsideTempC={telemetry.outsideTempC}
+            trip={telemetry.trip}
+            tripMode={activeTripMode}
+            onCycleTripMode={cycleTripMode}
+            theme={theme}
+            sweepProgress={sweepProgress}
+          />
+
+          <BoostFuelGauge
+            boostPsi={telemetry.boostPsi}
+            fuelLevelPct={telemetry.fuelLevelPct}
+            rangeMiles={telemetry.rangeMiles}
+            sweepProgress={sweepProgress}
+          />
+        </div>
+
+        {/* Bottom subtle bezel trim line */}
+        <div className="h-[18px] w-full flex items-center justify-center border-t border-cluster-bezel/40">
+          <div
+            className="h-[2px] w-[420px] rounded-full opacity-50"
+            style={{ backgroundColor: "var(--cluster-accent)" }}
+          />
+        </div>
+
+        {/* Ford-inspired Ignition Startup Animation */}
+        <StartupOverlay key={startupKey} visible={startupActive} />
+      </div>
+
+      {/* Unobtrusive Corner Bench-Testing Drawer Trigger (also toggled via 'D' key) */}
+      <button
+        type="button"
+        onClick={() => setDevOpen(true)}
+        aria-label="Open Bench Testing Console"
+        className="fixed bottom-3 right-3 z-40 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-cluster-surface/60 hover:bg-cluster-surface border border-cluster-bezel/70 text-[11px] font-semibold tracking-wider uppercase text-cluster-muted hover:text-cluster-fg opacity-45 hover:opacity-100 transition-opacity"
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5" />
+        <span>Bench</span>
+      </button>
+
+      <DeveloperPanel
+        open={devOpen}
+        onClose={() => setDevOpen(false)}
+        onReplayStartup={replayStartup}
+      />
+    </main>
+  );
+}
