@@ -36,32 +36,38 @@ export interface SignalValue<T> {
 }
 
 export interface WarningLightsState {
-  checkEngine: boolean;
-  oilPressure: boolean;
-  battery: boolean;
-  abs: boolean;
-  tractionControl: boolean;
-  tpms: boolean;
-  seatbelt: boolean;
-  parkingBrake: boolean;
-  highBeam: boolean;
-  coolantTemp: boolean;
-  lowFuel: boolean;
-  turnLeft: boolean;
-  turnRight: boolean;
+  checkEngine: boolean | null;
+  oilPressure: boolean | null;
+  battery: boolean | null;
+  abs: boolean | null;
+  tractionControl: boolean | null;
+  tpms: boolean | null;
+  seatbelt: boolean | null;
+  parkingBrake: boolean | null;
+  highBeam: boolean | null;
+  coolantTemp: boolean | null;
+  lowFuel: boolean | null;
+  turnLeft: boolean | null;
+  turnRight: boolean | null;
 }
 
 export interface TripComputerData {
-  odometerMiles: number;
-  tripAMiles: number;
-  tripBMiles: number;
-  avgMpg: number;
-  instantMpg: number;
-  avgSpeedMph: number;
-  driveTimeSec: number;
+  odometerMiles: number | null;
+  tripAMiles: number | null;
+  tripBMiles: number | null;
+  avgMpg: number | null;
+  instantMpg: number | null;
+  avgSpeedMph: number | null;
+  driveTimeSec: number | null;
 }
 
 export interface RawTelemetryFrame {
+  signalTimestamps?: unknown;
+  signalValidity?: unknown;
+  warningTimestamps?: unknown;
+  warningValidity?: unknown;
+  tripTimestamps?: unknown;
+  tripValidity?: unknown;
   timestamp?: unknown;
   sequence?: unknown;
   dataOrigin?: unknown;
@@ -75,8 +81,8 @@ export interface RawTelemetryFrame {
   outsideTempC?: unknown;
   gear?: unknown;
   shiftHint?: unknown;
-  warnings?: Partial<WarningLightsState>;
-  trip?: Partial<TripComputerData>;
+  warnings?: unknown;
+  trip?: unknown;
 }
 
 export type TelemetryHealth = "healthy" | "degraded" | "fault" | "disconnected";
@@ -92,6 +98,11 @@ export interface ProcessedTelemetry {
   gear: SignalValue<GearValue>;
   shiftHint: ShiftHint;
   warnings: WarningLightsState;
+  warningSignals: Record<keyof WarningLightsState, SignalValue<boolean>>;
+  tripSignals: Record<keyof TripComputerData, SignalValue<number>>;
+  lastSequence: number | null;
+  rejectedFrameCount: number;
+  rejectionReason: string | null;
   trip: TripComputerData;
   source: TelemetrySource;
   dataOrigin: DataOrigin;
@@ -135,3 +146,13 @@ export const DEFAULT_WARNINGS: WarningLightsState = {
   turnLeft: false,
   turnRight: false,
 };
+export const WARNING_KEYS = Object.keys(DEFAULT_WARNINGS) as (keyof WarningLightsState)[];
+export const TRIP_KEYS: (keyof TripComputerData)[] = [
+  "odometerMiles",
+  "tripAMiles",
+  "tripBMiles",
+  "avgMpg",
+  "instantMpg",
+  "avgSpeedMph",
+  "driveTimeSec",
+];

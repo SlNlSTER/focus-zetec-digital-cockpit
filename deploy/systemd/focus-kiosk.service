@@ -1,0 +1,16 @@
+# User service: install under ~/.config/systemd/user/ for the desktop kiosk user.
+[Unit]
+Description=Focus Chromium bench display
+After=graphical-session.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/opt/focus-cluster/deploy/launch-kiosk.sh
+Restart=always
+RestartSec=3
+KillMode=control-group
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

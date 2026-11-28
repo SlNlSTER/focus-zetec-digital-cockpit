@@ -179,13 +179,16 @@ class SimulatedEcoBoostProvider(TelemetryProvider):
         turn_left = self._scenario == "city" and 9.0 < city_cycle < 13.0 and blink_pulse
         turn_right = self._scenario == "city" and 19.0 < city_cycle < 22.5 and blink_pulse
 
-        warnings = WarningLights(
+        warning_values = dict.fromkeys(WarningLights.model_fields, False)
+        warning_values.update(
             parkingBrake=self._speed_mph < 0.5 and self._scenario == "idle",
             coolantTemp=self._coolant_temp_c >= 112.0,
             lowFuel=self._fuel_level_pct <= 14.0,
             turnLeft=turn_left,
             turnRight=turn_right,
         )
+
+        warnings = WarningLights(**warning_values)
 
         avg_speed = int(round(max(0.0, self._trip_a_miles / max(0.05, self._drive_time_sec / 3600.0))))
 

@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from "react";
 import type {
   ClusterTheme,
+  DataOrigin,
   GearValue,
   ShiftHint,
   SignalValue,
@@ -17,6 +18,7 @@ interface CenterMfdProps {
   tripMode: TripMode;
   onCycleTripMode: () => void;
   theme: ClusterTheme;
+  dataOrigin: DataOrigin;
   sweepProgress: number | null;
 }
 
@@ -33,7 +35,8 @@ function formatClock(date: Date): string {
   return `${h}:${m}`;
 }
 
-function formatDuration(totalSec: number): string {
+function formatDuration(totalSec: number | null): string {
+  if (totalSec === null) return "--:--";
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
@@ -48,6 +51,7 @@ export const CenterMfd = memo(function CenterMfd({
   tripMode,
   onCycleTripMode,
   theme,
+  dataOrigin,
   sweepProgress,
 }: CenterMfdProps) {
   const [clockText, setClockText] = useState("--:--");
@@ -61,7 +65,9 @@ export const CenterMfd = memo(function CenterMfd({
 
   const isSweeping = sweepProgress !== null;
   const speedValid = isSweeping || (speedMph.status === "valid" && speedMph.value !== null);
-  const displaySpeed = isSweeping ? Math.round(sweepProgress * 140) : Math.round(speedMph.value ?? 0);
+  const displaySpeed = isSweeping
+    ? Math.round(sweepProgress * 140)
+    : Math.round(speedMph.value ?? 0);
 
   const gearValid = !isSweeping && gear.status === "valid" && gear.value !== null;
   const tempValid = outsideTempC.status === "valid" && outsideTempC.value !== null;
@@ -100,7 +106,12 @@ export const CenterMfd = memo(function CenterMfd({
           className="text-[11px] font-semibold tracking-[0.26em] uppercase"
           style={{ color: "var(--cluster-accent)" }}
         >
-          FOCUS · {theme}
+          FOCUS · {theme} ·{" "}
+          {dataOrigin === "simulated"
+            ? "SIMULATED"
+            : dataOrigin === "vehicle"
+              ? "VEHICLE"
+              : "UNKNOWN"}
         </span>
 
         <span className="cluster-mono text-[20px] font-semibold text-cluster-fg">{clockText}</span>
@@ -199,23 +210,23 @@ export const CenterMfd = memo(function CenterMfd({
             {TRIP_LABELS[tripMode]}
           </span>
           <span className="cluster-mono text-[11px] text-cluster-muted">
-            ODO {trip.odometerMiles.toFixed(1)} MI
+            ODO {trip.odometerMiles?.toFixed(1) ?? "--.-"} MI
           </span>
         </div>
 
         {tripMode === "tripA" && (
           <div className="grid grid-cols-3 gap-3">
-            <MetricCell label="DISTANCE" value={`${trip.tripAMiles.toFixed(1)} mi`} />
-            <MetricCell label="AVG ECON" value={`${trip.avgMpg.toFixed(1)} mpg`} />
+            <MetricCell label="DISTANCE" value={`${trip.tripAMiles?.toFixed(1) ?? "--.-"} mi`} />
+            <MetricCell label="AVG ECON" value={`${trip.avgMpg?.toFixed(1) ?? "--.-"} mpg`} />
             <MetricCell label="DRIVE TIME" value={formatDuration(trip.driveTimeSec)} />
           </div>
         )}
 
         {tripMode === "tripB" && (
           <div className="grid grid-cols-3 gap-3">
-            <MetricCell label="DISTANCE" value={`${trip.tripBMiles.toFixed(1)} mi`} />
-            <MetricCell label="AVG SPEED" value={`${trip.avgSpeedMph} mph`} />
-            <MetricCell label="AVG ECON" value={`${trip.avgMpg.toFixed(1)} mpg`} />
+            <MetricCell label="DISTANCE" value={`${trip.tripBMiles?.toFixed(1) ?? "--.-"} mi`} />
+            <MetricCell label="AVG SPEED" value={`${trip.avgSpeedMph ?? "--"} mph`} />
+            <MetricCell label="AVG ECON" value={`${trip.avgMpg?.toFixed(1) ?? "--.-"} mpg`} />
           </div>
         )}
 
@@ -226,14 +237,14 @@ export const CenterMfd = memo(function CenterMfd({
                 INSTANT MPG
               </span>
               <span className="cluster-mono text-[18px] font-bold text-cluster-fg">
-                {trip.instantMpg > 0 ? `${trip.instantMpg.toFixed(1)} MPG` : "--.- MPG"}
+                {trip.instantMpg !== null ? `${trip.instantMpg.toFixed(1)} MPG` : "--.- MPG"}
               </span>
             </div>
             <div className="w-full h-2.5 rounded-full overflow-hidden bg-cluster-bezel/50">
               <div
                 className="h-full rounded-full transition-all duration-150"
                 style={{
-                  width: `${Math.min(100, (trip.instantMpg / 80) * 100)}%`,
+                  width: `${Math.min(100, ((trip.instantMpg ?? 0) / 80) * 100)}%`,
                   backgroundColor: "var(--cluster-accent)",
                 }}
               />
@@ -243,9 +254,12 @@ export const CenterMfd = memo(function CenterMfd({
 
         {tripMode === "odometer" && (
           <div className="grid grid-cols-3 gap-3">
-            <MetricCell label="TOTAL ODO" value={`${trip.odometerMiles.toFixed(1)} mi`} />
-            <MetricCell label="TRIP A" value={`${trip.tripAMiles.toFixed(1)} mi`} />
-            <MetricCell label="TRIP B" value={`${trip.tripBMiles.toFixed(1)} mi`} />
+            <MetricCell
+              label="TOTAL ODO"
+              value={`${trip.odometerMiles?.toFixed(1) ?? "--.-"} mi`}
+            />
+            <MetricCell label="TRIP A" value={`${trip.tripAMiles?.toFixed(1) ?? "--.-"} mi`} />
+            <MetricCell label="TRIP B" value={`${trip.tripBMiles?.toFixed(1) ?? "--.-"} mi`} />
           </div>
         )}
       </button>

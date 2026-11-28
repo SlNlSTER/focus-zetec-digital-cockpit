@@ -18,6 +18,8 @@
     "shell-quote": ">=1.11.0"
   },
   "dependencies": {
+    "@fontsource/exo-2": "5.2.8",
+    "@fontsource/ibm-plex-mono": "5.2.7",
     "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",

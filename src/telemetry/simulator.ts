@@ -28,6 +28,7 @@ const TANK_CAPACITY_GAL_UK = 12.1; // 55 L Focus Mk3.5 tank
 export class EcoBoostSimulator {
   private scenario: DriveScenario = "city";
   private elapsedSec = 0;
+  private sequence = 0;
   private speedMph = 0;
   private rpm = 850;
   private boostPsi = -6.2;
@@ -116,7 +117,10 @@ export class EcoBoostSimulator {
     // Smooth speed dynamics
     const speedDiff = targetSpeed - this.speedMph;
     const accelRate = speedDiff >= 0 ? 5.5 + throttleAggression * 14 : 11 + throttleAggression * 6;
-    this.speedMph = Math.max(0, this.speedMph + Math.sign(speedDiff) * Math.min(Math.abs(speedDiff), accelRate * clampedDt));
+    this.speedMph = Math.max(
+      0,
+      this.speedMph + Math.sign(speedDiff) * Math.min(Math.abs(speedDiff), accelRate * clampedDt),
+    );
 
     // 6-speed gearbox logic
     if (this.speedMph < 0.8) {
@@ -138,10 +142,7 @@ export class EcoBoostSimulator {
     const targetRpm =
       this.gearNum === 0
         ? idleRpm + idleJitter
-        : Math.max(
-            idleRpm,
-            (this.speedMph / (GEAR_MPH_PER_1000_RPM[this.gearNum] ?? 5.2)) * 1000,
-          );
+        : Math.max(idleRpm, (this.speedMph / (GEAR_MPH_PER_1000_RPM[this.gearNum] ?? 5.2)) * 1000);
     this.rpm += (targetRpm - this.rpm) * Math.min(1, clampedDt * 9);
 
     // Turbo boost PSI (-8.5 PSI vacuum on decel/idle up to +18.5 PSI peak overboost)
@@ -163,7 +164,8 @@ export class EcoBoostSimulator {
     // Coolant temperature warm-up toward 90°C thermostat setpoint
     const targetCoolant = this.scenario === "spirited" ? 94.5 : 90.0;
     const warmupRate = this.coolantTempC < 80 ? 1.8 : 0.25;
-    this.coolantTempC += (targetCoolant - this.coolantTempC) * Math.min(1, clampedDt * warmupRate * 0.25);
+    this.coolantTempC +=
+      (targetCoolant - this.coolantTempC) * Math.min(1, clampedDt * warmupRate * 0.25);
 
     // Distance & fuel economy
     const deltaMiles = (this.speedMph / 3600) * clampedDt;
@@ -181,7 +183,7 @@ export class EcoBoostSimulator {
       this.avgMpg += (this.instantMpg - this.avgMpg) * clampedDt * 0.015;
     }
 
-    const fuelBurnPct = deltaMiles / (Math.max(15, this.avgMpg) * TANK_CAPACITY_GAL_UK) * 100;
+    const fuelBurnPct = (deltaMiles / (Math.max(15, this.avgMpg) * TANK_CAPACITY_GAL_UK)) * 100;
     this.fuelLevelPct = Math.max(2, this.fuelLevelPct - fuelBurnPct);
 
     const effectiveSpeed = this.overrides.speedMph ?? this.speedMph;
@@ -209,11 +211,15 @@ export class EcoBoostSimulator {
     // Occasional realistic turn signal blink in city scenario
     const blinkPulse = Math.floor(this.elapsedSec * 2.2) % 2 === 0;
     const cityTurnCycle = this.elapsedSec % 24;
-    const simTurnLeft = this.scenario === "city" && cityTurnCycle > 9 && cityTurnCycle < 13 && blinkPulse;
-    const simTurnRight = this.scenario === "city" && cityTurnCycle > 19 && cityTurnCycle < 22.5 && blinkPulse;
+    const simTurnLeft =
+      this.scenario === "city" && cityTurnCycle > 9 && cityTurnCycle < 13 && blinkPulse;
+    const simTurnRight =
+      this.scenario === "city" && cityTurnCycle > 19 && cityTurnCycle < 22.5 && blinkPulse;
 
     const warnings: WarningLightsState = {
       ...DEFAULT_WARNINGS,
+      coolantTemp: effectiveCoolant >= 112,
+      lowFuel: effectiveFuel <= 14,
       parkingBrake: effectiveSpeed < 0.5 && this.scenario === "idle",
       turnLeft: simTurnLeft,
       turnRight: simTurnRight,
@@ -222,6 +228,13 @@ export class EcoBoostSimulator {
 
     const frame: RawTelemetryFrame = {
       timestamp: now,
+      sequence: ++this.sequence,
+      // NaN becomes null on JSON serialization; retain explicit invalid bench metadata.
+      signalValidity: Object.fromEntries(
+        Object.entries(this.faultInjections).filter(
+          ([, mode]) => mode === "invalid" || mode === "missing",
+        ),
+      ),
       dataOrigin: "simulated",
       providerId: "browser-simulated-ecoboost",
       speedMph: this.applyFault("speedMph", Number(effectiveSpeed.toFixed(1))),
@@ -241,7 +254,7 @@ export class EcoBoostSimulator {
         avgMpg: Number(this.avgMpg.toFixed(1)),
         instantMpg: Number(this.instantMpg.toFixed(1)),
         avgSpeedMph: Number(
-          Math.max(0, (this.tripAMiles / Math.max(0.05, this.driveTimeSec / 3600))).toFixed(0),
+          Math.max(0, this.tripAMiles / Math.max(0.05, this.driveTimeSec / 3600)).toFixed(0),
         ),
         driveTimeSec: Math.floor(this.driveTimeSec),
       },

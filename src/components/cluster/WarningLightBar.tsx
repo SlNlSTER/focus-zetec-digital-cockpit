@@ -29,24 +29,29 @@ function Telltale({
   label,
   children,
 }: {
-  active: boolean;
+  active: boolean | null;
   tone: Tone;
   label: string;
   children: React.ReactNode;
 }) {
-  const color = active ? toneColor(tone) : "var(--telltale-off)";
+  const color =
+    active === null ? "var(--cluster-warn)" : active ? toneColor(tone) : "var(--telltale-off)";
+  const state = active === null ? "unknown" : active ? "active" : "inactive";
   return (
     <div
-      title={label}
-      aria-label={label}
-      aria-pressed={active}
-      className="flex items-center justify-center w-9 h-8 transition-opacity duration-150"
+      title={`${label}: ${state}`}
+      aria-label={`${label}: ${state}`}
+      data-warning-state={state}
+      className="relative flex items-center justify-center w-9 h-8 transition-opacity duration-150"
       style={{
         color,
         filter: active ? `drop-shadow(0 0 7px ${color})` : "none",
       }}
     >
       {children}
+      {active === null && (
+        <span className="absolute -top-1 right-0 cluster-mono text-[10px] font-bold">?</span>
+      )}
     </div>
   );
 }
@@ -57,7 +62,7 @@ export const WarningLightBar = memo(function WarningLightBar({
   overallHealth,
   faultSummary,
 }: WarningLightBarProps) {
-  const on = (key: keyof WarningLightsState) => lampCheck || warnings[key];
+  const on = (key: keyof WarningLightsState) => (lampCheck ? true : warnings[key]);
 
   return (
     <div className="relative flex items-center justify-between w-full px-14 h-[64px] border-b border-cluster-bezel/60">

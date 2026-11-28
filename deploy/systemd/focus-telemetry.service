@@ -1,0 +1,24 @@
+[Unit]
+Description=Focus read-only simulated bench telemetry
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=focus
+WorkingDirectory=/opt/focus-cluster/backend
+Environment=TELEMETRY_HOST=127.0.0.1
+Environment=TELEMETRY_PORT=8765
+Environment=TELEMETRY_ALLOWED_ORIGINS=http://127.0.0.1:4173,http://localhost:4173
+Environment=TELEMETRY_MAX_CONNECTIONS=4
+ExecStart=/opt/focus-cluster/backend/.venv/bin/python /opt/focus-cluster/backend/run.py
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

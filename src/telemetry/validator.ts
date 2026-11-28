@@ -1,14 +1,13 @@
 import {
-  DEFAULT_WARNINGS,
+  WARNING_KEYS,
+  TRIP_KEYS,
   type ConnectionState,
   type DataOrigin,
   type GearValue,
   type ProcessedTelemetry,
   type RawTelemetryFrame,
-  type ShiftHint,
   type SignalKey,
   type SignalValue,
-  type TelemetryHealth,
   type TelemetrySource,
   type TripComputerData,
   type WarningLightsState,
@@ -19,7 +18,6 @@ export interface SignalSpec {
   max: number;
   staleMs: number;
 }
-
 export const NUMERIC_SIGNAL_SPECS: Record<Exclude<SignalKey, "gear">, SignalSpec> = {
   speedMph: { min: 0, max: 160, staleMs: 1500 },
   rpm: { min: 0, max: 8000, staleMs: 1500 },
@@ -29,204 +27,160 @@ export const NUMERIC_SIGNAL_SPECS: Record<Exclude<SignalKey, "gear">, SignalSpec
   rangeMiles: { min: 0, max: 999, staleMs: 5000 },
   outsideTempC: { min: -40, max: 65, staleMs: 10000 },
 };
-
 export const GEAR_STALE_MS = 1500;
-const VALID_GEARS = new Set<GearValue>(["P", "R", "N", "1", "2", "3", "4", "5", "6"]);
-
+export const WARNING_STALE_MS = 1500;
+export const TRIP_STALE_MS = 10000;
+const VALID_GEARS = new Set(["P", "R", "N", "1", "2", "3", "4", "5", "6"]);
+const SIGNAL_KEYS: SignalKey[] = [
+  ...(Object.keys(NUMERIC_SIGNAL_SPECS) as Exclude<SignalKey, "gear">[]),
+  "gear",
+];
+const TRIP_SPECS: Record<keyof TripComputerData, SignalSpec> = {
+  odometerMiles: { min: 0, max: 9999999, staleMs: TRIP_STALE_MS },
+  tripAMiles: { min: 0, max: 9999999, staleMs: TRIP_STALE_MS },
+  tripBMiles: { min: 0, max: 9999999, staleMs: TRIP_STALE_MS },
+  avgMpg: { min: 0, max: 999, staleMs: TRIP_STALE_MS },
+  instantMpg: { min: 0, max: 999, staleMs: TRIP_STALE_MS },
+  avgSpeedMph: { min: 0, max: 160, staleMs: TRIP_STALE_MS },
+  driveTimeSec: { min: 0, max: Number.MAX_SAFE_INTEGER, staleMs: TRIP_STALE_MS },
+};
+export function isRecord(raw: unknown): raw is Record<string, unknown> {
+  return raw !== null && typeof raw === "object" && !Array.isArray(raw);
+}
+function emptySignal<T>(raw: unknown = null): SignalValue<T> {
+  return {
+    value: null,
+    raw,
+    status: "missing",
+    updatedAt: 0,
+    ageMs: Infinity,
+    reason: "Signal unavailable",
+  };
+}
+function invalid<T>(raw: unknown, now: number, reason: string): SignalValue<T> {
+  return { value: null, raw, status: "invalid", updatedAt: now, ageMs: 0, reason };
+}
 export function validateNumericSignal(
   raw: unknown,
   spec: SignalSpec,
   now: number,
-  prev?: SignalValue<number>,
-  preserveLastOnMissing = false,
 ): SignalValue<number> {
-  if (raw === undefined || raw === null) {
-    if (preserveLastOnMissing && prev && prev.status === "valid") {
-      const ageMs = Math.max(0, now - prev.updatedAt);
-      if (ageMs > spec.staleMs) {
-        return {
-          value: null,
-          raw: prev.raw,
-          status: "stale",
-          updatedAt: prev.updatedAt,
-          ageMs,
-          reason: `Stale (${Math.round(ageMs)}ms)`,
-        };
-      }
-      return { ...prev, ageMs };
-    }
-    return {
-      value: null,
-      raw,
-      status: "missing",
-      updatedAt: prev?.updatedAt ?? 0,
-      ageMs: prev?.updatedAt ? Math.max(0, now - prev.updatedAt) : Infinity,
-      reason: "Signal missing",
-    };
-  }
-
-  if (typeof raw !== "number" || !Number.isFinite(raw)) {
-    return {
-      value: null,
-      raw,
-      status: "invalid",
-      updatedAt: now,
-      ageMs: 0,
-      reason: "Non-numeric or NaN",
-    };
-  }
-
-  if (raw < spec.min || raw > spec.max) {
-    return {
-      value: null,
-      raw,
-      status: "invalid",
-      updatedAt: now,
-      ageMs: 0,
-      reason: `Out of range (${spec.min}..${spec.max})`,
-    };
-  }
-
-  return {
-    value: raw,
-    raw,
-    status: "valid",
-    updatedAt: now,
-    ageMs: 0,
-  };
+  if (raw === undefined || raw === null) return emptySignal(raw);
+  if (typeof raw !== "number" || !Number.isFinite(raw))
+    return invalid(raw, now, "Non-numeric or non-finite value");
+  if (raw < spec.min || raw > spec.max)
+    return invalid(raw, now, `Out of range (${spec.min}..${spec.max})`);
+  return { value: raw, raw, status: "valid", updatedAt: now, ageMs: 0 };
 }
-
-export function validateGearSignal(
-  raw: unknown,
-  now: number,
-  prev?: SignalValue<GearValue>,
-  preserveLastOnMissing = false,
-): SignalValue<GearValue> {
-  if (raw === undefined || raw === null) {
-    if (preserveLastOnMissing && prev && prev.status === "valid") {
-      const ageMs = Math.max(0, now - prev.updatedAt);
-      if (ageMs > GEAR_STALE_MS) {
-        return {
-          value: null,
-          raw: prev.raw,
-          status: "stale",
-          updatedAt: prev.updatedAt,
-          ageMs,
-          reason: `Stale (${Math.round(ageMs)}ms)`,
-        };
-      }
-      return { ...prev, ageMs };
-    }
-    return {
-      value: null,
-      raw,
-      status: "missing",
-      updatedAt: prev?.updatedAt ?? 0,
-      ageMs: prev?.updatedAt ? Math.max(0, now - prev.updatedAt) : Infinity,
-      reason: "Gear missing",
-    };
-  }
-
+export function validateGearSignal(raw: unknown, now: number): SignalValue<GearValue> {
+  if (raw === undefined || raw === null) return emptySignal(raw);
   const normalized = typeof raw === "number" ? String(raw) : raw;
-  if (typeof normalized !== "string" || !VALID_GEARS.has(normalized as GearValue)) {
-    return {
-      value: null,
-      raw,
-      status: "invalid",
-      updatedAt: now,
-      ageMs: 0,
-      reason: "Invalid gear value",
-    };
-  }
-
-  return {
-    value: normalized as GearValue,
-    raw: normalized,
-    status: "valid",
-    updatedAt: now,
-    ageMs: 0,
-  };
+  if (typeof normalized !== "string" || !VALID_GEARS.has(normalized))
+    return invalid(raw, now, "Invalid gear");
+  return { value: normalized as GearValue, raw, status: "valid", updatedAt: now, ageMs: 0 };
 }
-
 export function evaluateStaleness<T>(
   signal: SignalValue<T>,
   staleMs: number,
   now: number,
 ): SignalValue<T> {
-  if (signal.status === "invalid" || signal.status === "missing") {
+  const ageMs = signal.updatedAt > 0 ? Math.max(0, now - signal.updatedAt) : Infinity;
+  if ((signal.status === "valid" || signal.status === "stale") && ageMs > staleMs) {
     return {
       ...signal,
-      ageMs: signal.updatedAt > 0 ? Math.max(0, now - signal.updatedAt) : Infinity,
-    };
-  }
-  const ageMs = Math.max(0, now - signal.updatedAt);
-  if (ageMs > staleMs) {
-    return {
       value: null,
-      raw: signal.raw,
       status: "stale",
-      updatedAt: signal.updatedAt,
       ageMs,
       reason: `Stale (${Math.round(ageMs)}ms)`,
     };
   }
   return { ...signal, ageMs };
 }
-
+function mapKeys<K extends string, V>(keys: readonly K[], fn: (key: K) => V): Record<K, V> {
+  return Object.fromEntries(keys.map((key) => [key, fn(key)])) as Record<K, V>;
+}
 export function createEmptyProcessedTelemetry(
   source: TelemetrySource,
   connectionState: ConnectionState,
-  now: number,
+  _now: number,
 ): ProcessedTelemetry {
-  const missingNum = (): SignalValue<number> => ({
-    value: null,
-    raw: undefined,
-    status: "missing",
-    updatedAt: 0,
-    ageMs: Infinity,
-    reason: "Awaiting telemetry",
-  });
-  const missingGear: SignalValue<GearValue> = {
-    value: null,
-    raw: undefined,
-    status: "missing",
-    updatedAt: 0,
-    ageMs: Infinity,
-    reason: "Awaiting telemetry",
-  };
-
+  const warningSignals = mapKeys(WARNING_KEYS, () => emptySignal<boolean>());
+  const tripSignals = mapKeys(TRIP_KEYS, () => emptySignal<number>());
   return {
-    speedMph: missingNum(),
-    rpm: missingNum(),
-    boostPsi: missingNum(),
-    coolantTempC: missingNum(),
-    fuelLevelPct: missingNum(),
-    rangeMiles: missingNum(),
-    outsideTempC: missingNum(),
-    gear: missingGear,
+    speedMph: emptySignal(),
+    rpm: emptySignal(),
+    boostPsi: emptySignal(),
+    coolantTempC: emptySignal(),
+    fuelLevelPct: emptySignal(),
+    rangeMiles: emptySignal(),
+    outsideTempC: emptySignal(),
+    gear: emptySignal(),
     shiftHint: "none",
-    warnings: { ...DEFAULT_WARNINGS },
-    trip: {
-      odometerMiles: 48214.6,
-      tripAMiles: 0,
-      tripBMiles: 0,
-      avgMpg: 46.8,
-      instantMpg: 0,
-      avgSpeedMph: 0,
-      driveTimeSec: 0,
-    },
+    warnings: mapKeys(WARNING_KEYS, () => null),
+    trip: mapKeys(TRIP_KEYS, () => null),
+    warningSignals,
+    tripSignals,
+    lastSequence: null,
+    rejectedFrameCount: 0,
+    rejectionReason: null,
     source,
     dataOrigin: source === "websocket" ? "unknown" : "simulated",
-    providerId:
-      source === "websocket" ? "external-websocket" : "browser-simulated-ecoboost",
+    providerId: source === "websocket" ? "external-websocket" : "browser-simulated-ecoboost",
     connectionState,
     lastFrameAt: 0,
     frameAgeMs: Infinity,
     overallHealth: connectionState === "connected" ? "degraded" : "disconnected",
     faultCount: 0,
     staleCount: 0,
-    missingCount: 8,
+    missingCount: 28,
   };
+}
+
+// Missing metadata maps mean all supplied samples were measured at frame["timestamp"].
+// Once a map is supplied, each supplied sample must have a trustworthy timestamp.
+function applyMetadata<T>(
+  signal: SignalValue<T>,
+  key: string,
+  timestamps: unknown,
+  validity: unknown,
+  frameTime: number,
+  now: number,
+  staleMs: number,
+  previous: SignalValue<T>,
+): SignalValue<T> {
+  const sampleTime =
+    timestamps === undefined ? frameTime : isRecord(timestamps) ? timestamps[key] : null;
+  if (
+    typeof sampleTime !== "number" ||
+    !Number.isSafeInteger(sampleTime) ||
+    sampleTime <= 0 ||
+    sampleTime > frameTime
+  ) {
+    return invalid(signal.raw, 0, "Invalid or absent sample timestamp");
+  }
+  // Repeated samples keep their measurement time and cannot regain freshness.
+  if (previous.updatedAt > sampleTime) return evaluateStaleness(previous, staleMs, now);
+  const declared =
+    validity === undefined ? undefined : isRecord(validity) ? validity[key] : "invalid";
+  if (
+    declared !== undefined &&
+    declared !== "valid" &&
+    declared !== "invalid" &&
+    declared !== "missing"
+  ) {
+    return invalid(signal.raw, sampleTime, "Invalid validity metadata");
+  }
+  if (declared === "invalid") signal = invalid(signal.raw, sampleTime, "Provider marked invalid");
+  if (declared === "missing") signal = emptySignal(signal.raw);
+  // A changed value with the same measurement timestamp is inconsistent.
+  if (
+    previous.updatedAt === sampleTime &&
+    previous.status !== "missing" &&
+    !Object.is(previous.raw, signal.raw)
+  ) {
+    return invalid(signal.raw, sampleTime, "Changed sample without a newer timestamp");
+  }
+  return evaluateStaleness({ ...signal, updatedAt: sampleTime }, staleMs, now);
 }
 
 export function processTelemetryFrame(
@@ -236,256 +190,188 @@ export function processTelemetryFrame(
   source: TelemetrySource,
   connectionState: ConnectionState,
 ): ProcessedTelemetry {
-  const frameTimestamp =
-    typeof frame.timestamp === "number" && Number.isFinite(frame.timestamp)
-      ? frame.timestamp
-      : now;
-  const effectiveTime = Math.min(frameTimestamp, now);
-
-  const speedMph = evaluateStaleness(
-    validateNumericSignal(frame.speedMph, NUMERIC_SIGNAL_SPECS.speedMph, effectiveTime, prev.speedMph),
-    NUMERIC_SIGNAL_SPECS.speedMph.staleMs,
-    now,
-  );
-  const rpm = evaluateStaleness(
-    validateNumericSignal(frame.rpm, NUMERIC_SIGNAL_SPECS.rpm, effectiveTime, prev.rpm),
-    NUMERIC_SIGNAL_SPECS.rpm.staleMs,
-    now,
-  );
-  const boostPsi = evaluateStaleness(
-    validateNumericSignal(frame.boostPsi, NUMERIC_SIGNAL_SPECS.boostPsi, effectiveTime, prev.boostPsi),
-    NUMERIC_SIGNAL_SPECS.boostPsi.staleMs,
-    now,
-  );
-  const coolantTempC = evaluateStaleness(
-    validateNumericSignal(
-      frame.coolantTempC,
-      NUMERIC_SIGNAL_SPECS.coolantTempC,
-      effectiveTime,
-      prev.coolantTempC,
-    ),
-    NUMERIC_SIGNAL_SPECS.coolantTempC.staleMs,
-    now,
-  );
-  const fuelLevelPct = evaluateStaleness(
-    validateNumericSignal(
-      frame.fuelLevelPct,
-      NUMERIC_SIGNAL_SPECS.fuelLevelPct,
-      effectiveTime,
-      prev.fuelLevelPct,
-    ),
-    NUMERIC_SIGNAL_SPECS.fuelLevelPct.staleMs,
-    now,
-  );
-  const rangeMiles = evaluateStaleness(
-    validateNumericSignal(
-      frame.rangeMiles,
-      NUMERIC_SIGNAL_SPECS.rangeMiles,
-      effectiveTime,
-      prev.rangeMiles,
-    ),
-    NUMERIC_SIGNAL_SPECS.rangeMiles.staleMs,
-    now,
-  );
-  const outsideTempC = evaluateStaleness(
-    validateNumericSignal(
-      frame.outsideTempC,
-      NUMERIC_SIGNAL_SPECS.outsideTempC,
-      effectiveTime,
-      prev.outsideTempC,
-    ),
-    NUMERIC_SIGNAL_SPECS.outsideTempC.staleMs,
-    now,
-  );
-  const gear = evaluateStaleness(
-    validateGearSignal(frame.gear, effectiveTime, prev.gear),
-    GEAR_STALE_MS,
-    now,
-  );
-
-  const shiftHint: ShiftHint =
-    frame.shiftHint === "up" || frame.shiftHint === "down" || frame.shiftHint === "none"
-      ? frame.shiftHint
-      : "none";
-
-  const warnings: WarningLightsState = {
-    ...DEFAULT_WARNINGS,
-    ...frame.warnings,
-    coolantTemp:
-      Boolean(frame.warnings?.coolantTemp) ||
-      (coolantTempC.status === "valid" && (coolantTempC.value ?? 0) >= 112),
-    lowFuel:
-      Boolean(frame.warnings?.lowFuel) ||
-      (fuelLevelPct.status === "valid" && (fuelLevelPct.value ?? 100) <= 14),
-  };
-
-  const trip: TripComputerData = {
-    odometerMiles: finiteOr(frame.trip?.odometerMiles, prev.trip.odometerMiles),
-    tripAMiles: finiteOr(frame.trip?.tripAMiles, prev.trip.tripAMiles),
-    tripBMiles: finiteOr(frame.trip?.tripBMiles, prev.trip.tripBMiles),
-    avgMpg: finiteOr(frame.trip?.avgMpg, prev.trip.avgMpg),
-    instantMpg: finiteOr(frame.trip?.instantMpg, prev.trip.instantMpg),
-    avgSpeedMph: finiteOr(frame.trip?.avgSpeedMph, prev.trip.avgSpeedMph),
-    driveTimeSec: finiteOr(frame.trip?.driveTimeSec, prev.trip.driveTimeSec),
-  };
-
-  const signals = [
-    speedMph,
-    rpm,
-    boostPsi,
-    coolantTempC,
-    fuelLevelPct,
-    rangeMiles,
-    outsideTempC,
-    gear,
-  ];
-
-  let faultCount = 0;
-  let staleCount = 0;
-  let missingCount = 0;
-  for (const sig of signals) {
-    if (sig.status === "invalid") faultCount += 1;
-    else if (sig.status === "stale") staleCount += 1;
-    else if (sig.status === "missing") missingCount += 1;
+  let rejection: string | null = null;
+  if (
+    !isRecord(frame) ||
+    !Number.isSafeInteger(frame["timestamp"]) ||
+    typeof frame["timestamp"] !== "number" ||
+    frame["timestamp"] <= 0 ||
+    frame["timestamp"] > now + 1000
+  ) {
+    rejection = "Malformed frame timestamp or envelope";
+  } else if (
+    !Number.isSafeInteger(frame["sequence"]) ||
+    typeof frame["sequence"] !== "number" ||
+    frame["sequence"] < 0
+  ) {
+    rejection = "Missing or malformed sequence";
+  } else if (prev.lastSequence !== null && frame["sequence"] <= prev.lastSequence) {
+    rejection = "Duplicate or out-of-order sequence";
+  } else if (prev.lastFrameAt > frame["timestamp"]) {
+    rejection = "Out-of-order frame timestamp";
+  } else if (
+    [
+      frame["warnings"],
+      frame["trip"],
+      frame["signalTimestamps"],
+      frame["signalValidity"],
+      frame["warningTimestamps"],
+      frame["warningValidity"],
+      frame["tripTimestamps"],
+      frame["tripValidity"],
+    ].some((value) => value !== undefined && value !== null && !isRecord(value))
+  ) {
+    rejection = "Malformed telemetry container";
   }
-
-  const frameAgeMs = Math.max(0, now - effectiveTime);
-  const overallHealth = computeOverallHealth(
-    connectionState,
-    faultCount,
-    staleCount,
-    missingCount,
+  if (
+    rejection ||
+    typeof frame["timestamp"] !== "number" ||
+    typeof frame["sequence"] !== "number"
+  ) {
+    return {
+      ...refreshTelemetryStaleness(prev, now, connectionState),
+      rejectedFrameCount: prev.rejectedFrameCount + 1,
+      rejectionReason: rejection,
+    };
+  }
+  const frameTime = frame["timestamp"];
+  const numeric = mapKeys(
+    Object.keys(NUMERIC_SIGNAL_SPECS) as Exclude<SignalKey, "gear">[],
+    (key) => {
+      const spec = NUMERIC_SIGNAL_SPECS[key];
+      return applyMetadata(
+        validateNumericSignal(frame[key], spec, frameTime),
+        key,
+        frame["signalTimestamps"],
+        frame["signalValidity"],
+        frameTime,
+        now,
+        spec.staleMs,
+        prev[key],
+      );
+    },
   );
-
+  const gear = applyMetadata(
+    validateGearSignal(frame["gear"], frameTime),
+    "gear",
+    frame["signalTimestamps"],
+    frame["signalValidity"],
+    frameTime,
+    now,
+    GEAR_STALE_MS,
+    prev.gear,
+  );
+  const warningSignals = mapKeys(WARNING_KEYS, (key) => {
+    const raw = isRecord(frame["warnings"]) ? frame["warnings"][key] : null;
+    const signal: SignalValue<boolean> =
+      raw === null || raw === undefined
+        ? emptySignal(raw)
+        : typeof raw === "boolean"
+          ? { value: raw, raw, status: "valid", updatedAt: frameTime, ageMs: 0 }
+          : invalid(raw, frameTime, "Warning must be boolean or null");
+    return applyMetadata(
+      signal,
+      key,
+      frame["warningTimestamps"],
+      frame["warningValidity"],
+      frameTime,
+      now,
+      WARNING_STALE_MS,
+      prev.warningSignals[key],
+    );
+  });
+  const tripSignals = mapKeys(TRIP_KEYS, (key) =>
+    applyMetadata(
+      validateNumericSignal(
+        isRecord(frame["trip"]) ? frame["trip"][key] : null,
+        TRIP_SPECS[key],
+        frameTime,
+      ),
+      key,
+      frame["tripTimestamps"],
+      frame["tripValidity"],
+      frameTime,
+      now,
+      TRIP_STALE_MS,
+      prev.tripSignals[key],
+    ),
+  );
   const dataOrigin: DataOrigin =
-    frame.dataOrigin === "simulated" || frame.dataOrigin === "vehicle"
-      ? frame.dataOrigin
-      : source === "websocket"
-        ? "unknown"
-        : "simulated";
-  const providerId =
-    typeof frame.providerId === "string" && frame.providerId.trim().length > 0
-      ? frame.providerId
-      : source === "websocket"
-        ? "external-websocket"
-        : "browser-simulated-ecoboost";
-
-  return {
-    speedMph,
-    rpm,
-    boostPsi,
-    coolantTempC,
-    fuelLevelPct,
-    rangeMiles,
-    outsideTempC,
+    source !== "websocket"
+      ? "simulated"
+      : frame["dataOrigin"] === "simulated" || frame["dataOrigin"] === "vehicle"
+        ? frame["dataOrigin"]
+        : "unknown";
+  return summarize({
+    ...prev,
+    ...numeric,
     gear,
-    shiftHint,
-    warnings,
-    trip,
+    warningSignals,
+    tripSignals,
+    warnings: mapKeys(WARNING_KEYS, (key) => warningSignals[key].value),
+    trip: mapKeys(TRIP_KEYS, (key) => tripSignals[key].value),
+    shiftHint:
+      frame["shiftHint"] === "up" || frame["shiftHint"] === "down" ? frame["shiftHint"] : "none",
     source,
     dataOrigin,
-    providerId,
+    providerId:
+      typeof frame["providerId"] === "string" && frame["providerId"].trim()
+        ? frame["providerId"]
+        : "unlabelled-provider",
     connectionState,
-    lastFrameAt: effectiveTime,
-    frameAgeMs,
-    overallHealth,
-    faultCount,
-    staleCount,
-    missingCount,
-  };
+    lastFrameAt: frameTime,
+    lastSequence: frame["sequence"],
+    frameAgeMs: Math.max(0, now - frameTime),
+    rejectionReason: null,
+  });
 }
-
 export function refreshTelemetryStaleness(
   current: ProcessedTelemetry,
   now: number,
   connectionState: ConnectionState,
 ): ProcessedTelemetry {
-  const speedMph = evaluateStaleness(current.speedMph, NUMERIC_SIGNAL_SPECS.speedMph.staleMs, now);
-  const rpm = evaluateStaleness(current.rpm, NUMERIC_SIGNAL_SPECS.rpm.staleMs, now);
-  const boostPsi = evaluateStaleness(current.boostPsi, NUMERIC_SIGNAL_SPECS.boostPsi.staleMs, now);
-  const coolantTempC = evaluateStaleness(
-    current.coolantTempC,
-    NUMERIC_SIGNAL_SPECS.coolantTempC.staleMs,
-    now,
+  const numeric = mapKeys(
+    Object.keys(NUMERIC_SIGNAL_SPECS) as Exclude<SignalKey, "gear">[],
+    (key) => evaluateStaleness(current[key], NUMERIC_SIGNAL_SPECS[key].staleMs, now),
   );
-  const fuelLevelPct = evaluateStaleness(
-    current.fuelLevelPct,
-    NUMERIC_SIGNAL_SPECS.fuelLevelPct.staleMs,
-    now,
+  const warningSignals = mapKeys(WARNING_KEYS, (key) =>
+    evaluateStaleness(current.warningSignals[key], WARNING_STALE_MS, now),
   );
-  const rangeMiles = evaluateStaleness(
-    current.rangeMiles,
-    NUMERIC_SIGNAL_SPECS.rangeMiles.staleMs,
-    now,
+  const tripSignals = mapKeys(TRIP_KEYS, (key) =>
+    evaluateStaleness(current.tripSignals[key], TRIP_STALE_MS, now),
   );
-  const outsideTempC = evaluateStaleness(
-    current.outsideTempC,
-    NUMERIC_SIGNAL_SPECS.outsideTempC.staleMs,
-    now,
-  );
-  const gear = evaluateStaleness(current.gear, GEAR_STALE_MS, now);
-
-  const signals = [
-    speedMph,
-    rpm,
-    boostPsi,
-    coolantTempC,
-    fuelLevelPct,
-    rangeMiles,
-    outsideTempC,
-    gear,
-  ];
-
-  let faultCount = 0;
-  let staleCount = 0;
-  let missingCount = 0;
-  for (const sig of signals) {
-    if (sig.status === "invalid") faultCount += 1;
-    else if (sig.status === "stale") staleCount += 1;
-    else if (sig.status === "missing") missingCount += 1;
-  }
-
-  const frameAgeMs = current.lastFrameAt > 0 ? Math.max(0, now - current.lastFrameAt) : Infinity;
-  const overallHealth = computeOverallHealth(
-    connectionState,
-    faultCount,
-    staleCount,
-    missingCount,
-  );
-
-  return {
+  return summarize({
     ...current,
-    speedMph,
-    rpm,
-    boostPsi,
-    coolantTempC,
-    fuelLevelPct,
-    rangeMiles,
-    outsideTempC,
-    gear,
+    ...numeric,
+    gear: evaluateStaleness(current.gear, GEAR_STALE_MS, now),
+    warningSignals,
+    tripSignals,
+    warnings: mapKeys(WARNING_KEYS, (key) => warningSignals[key].value),
+    trip: mapKeys(TRIP_KEYS, (key) => tripSignals[key].value),
     connectionState,
-    frameAgeMs,
-    overallHealth,
-    faultCount,
-    staleCount,
-    missingCount,
-  };
+    frameAgeMs: current.lastFrameAt > 0 ? Math.max(0, now - current.lastFrameAt) : Infinity,
+    shiftHint:
+      numeric.rpm.status === "valid" && current.gear.status === "valid"
+        ? current.shiftHint
+        : "none",
+  });
 }
-
-function computeOverallHealth(
-  connectionState: ConnectionState,
-  faultCount: number,
-  staleCount: number,
-  missingCount: number,
-): TelemetryHealth {
-  if (connectionState === "disconnected" || connectionState === "error") {
-    return "disconnected";
-  }
-  if (faultCount > 0) return "fault";
-  if (staleCount > 0 || missingCount > 0) return "degraded";
-  return "healthy";
-}
-
-function finiteOr(candidate: unknown, fallback: number): number {
-  return typeof candidate === "number" && Number.isFinite(candidate) ? candidate : fallback;
+function summarize(current: ProcessedTelemetry): ProcessedTelemetry {
+  const signals = [
+    ...SIGNAL_KEYS.map((key) => current[key]),
+    ...Object.values(current.warningSignals),
+    ...Object.values(current.tripSignals),
+  ];
+  const faultCount = signals.filter((signal) => signal.status === "invalid").length;
+  const staleCount = signals.filter((signal) => signal.status === "stale").length;
+  const missingCount = signals.filter((signal) => signal.status === "missing").length;
+  const overallHealth =
+    current.connectionState !== "connected"
+      ? "disconnected"
+      : faultCount > 0
+        ? "fault"
+        : staleCount + missingCount > 0
+          ? "degraded"
+          : "healthy";
+  return { ...current, faultCount, staleCount, missingCount, overallHealth };
 }

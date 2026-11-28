@@ -1,4 +1,5 @@
 import { X, RotateCcw, Radio, AlertTriangle, Gauge } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useTelemetry } from "@/telemetry/provider";
 import type {
   ClusterTheme,
@@ -60,6 +61,8 @@ const WARNING_KEYS: { key: keyof WarningLightsState; label: string }[] = [
 export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPanelProps) {
   const {
     telemetry,
+    benchTesting,
+    setBenchTesting,
     theme,
     setTheme,
     source,
@@ -96,14 +99,16 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
           <Gauge className="w-4 h-4 text-primary" />
           <h2 className="text-sm font-bold tracking-wider uppercase">Bench Testing Console</h2>
         </div>
-        <button
+        <Button
+          variant="ghost"
+          size="sm"
           type="button"
           onClick={onClose}
           aria-label="Close Developer Panel"
           className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
         >
           <X className="w-4 h-4" />
-        </button>
+        </Button>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
@@ -133,8 +138,17 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
               {telemetry.missingCount}
             </span>
             <span>
-              Age: {Number.isFinite(telemetry.frameAgeMs) ? `${Math.round(telemetry.frameAgeMs)}ms` : "--"}
+              Age:{" "}
+              {Number.isFinite(telemetry.frameAgeMs)
+                ? `${Math.round(telemetry.frameAgeMs)}ms`
+                : "--"}
             </span>
+          </div>
+          <div className="cluster-mono text-[11px] text-muted-foreground">
+            Rejected frames: {telemetry.rejectedFrameCount}
+            {telemetry.rejectionReason && (
+              <span className="block">{telemetry.rejectionReason}</span>
+            )}
           </div>
           {wsStatusMessage && (
             <div className="cluster-mono text-[11px] text-muted-foreground truncate">
@@ -149,18 +163,22 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
             <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
               Cluster Theme
             </h3>
-            <button
+            <Button
+              variant="ghost"
+              size="sm"
               type="button"
               onClick={onReplayStartup}
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
             >
               <RotateCcw className="w-3 h-3" />
               Replay Startup
-            </button>
+            </Button>
           </div>
           <div className="grid grid-cols-4 gap-1.5">
             {THEMES.map((t) => (
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 key={t}
                 type="button"
                 onClick={() => setTheme(t)}
@@ -171,7 +189,7 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
                 }`}
               >
                 {t}
-              </button>
+              </Button>
             ))}
           </div>
         </section>
@@ -186,7 +204,9 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
           </div>
           <div className="grid grid-cols-3 gap-1.5">
             {SOURCES.map((s) => (
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 key={s.id}
                 type="button"
                 onClick={() => setSource(s.id)}
@@ -197,7 +217,7 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
                 }`}
               >
                 {s.label}
-              </button>
+              </Button>
             ))}
           </div>
           {source === "websocket" && (
@@ -210,263 +230,338 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
                 aria-label="WebSocket Telemetry URL"
                 className="flex-1 min-w-0 px-2.5 py-1.5 rounded-md bg-background border border-input cluster-mono text-xs text-foreground"
               />
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 type="button"
                 onClick={reconnectWebSocket}
                 className="px-2.5 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 border border-border font-semibold text-foreground shrink-0"
               >
                 Reconnect
-              </button>
+              </Button>
             </div>
           )}
         </section>
 
-        {/* Drive Scenarios */}
-        {source !== "websocket" && (
-          <section className="space-y-2">
-            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
-              Drive Scenario (1.0 EcoBoost)
-            </h3>
-            <div className="grid grid-cols-3 gap-1.5">
-              {SCENARIOS.map((sc) => (
-                <button
-                  key={sc.id}
+        <label className="flex items-center justify-between gap-2 font-semibold text-muted-foreground">
+          <span>Enable bench-testing overrides</span>
+          <input
+            type="checkbox"
+            aria-label="Enable bench-testing overrides"
+            checked={benchTesting}
+            disabled={source === "websocket"}
+            onChange={(e) => setBenchTesting(e.target.checked)}
+            className="accent-primary"
+          />
+        </label>
+        <fieldset
+          disabled={!benchTesting || source === "websocket"}
+          className="space-y-5 disabled:opacity-50"
+        >
+          {/* Drive Scenarios */}
+          {source !== "websocket" && (
+            <section className="space-y-2">
+              <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+                Drive Scenario (1.0 EcoBoost)
+              </h3>
+              <div className="grid grid-cols-3 gap-1.5">
+                {SCENARIOS.map((sc) => (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    key={sc.id}
+                    type="button"
+                    onClick={() => setScenario(sc.id)}
+                    className={`py-1.5 rounded-md font-semibold border transition-colors ${
+                      scenario === sc.id
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-secondary/60 text-secondary-foreground border-border hover:bg-secondary"
+                    }`}
+                  >
+                    {sc.label}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Manual Signal Overrides */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+                Manual Signal Overrides
+              </h3>
+              {hasOverrides && (
+                <Button
+                  variant="ghost"
+                  size="sm"
                   type="button"
-                  onClick={() => setScenario(sc.id)}
-                  className={`py-1.5 rounded-md font-semibold border transition-colors ${
-                    scenario === sc.id
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary/60 text-secondary-foreground border-border hover:bg-secondary"
-                  }`}
+                  onClick={() => setOverrides({})}
+                  className="text-[11px] text-primary hover:underline"
                 >
-                  {sc.label}
-                </button>
-              ))}
+                  Clear All
+                </Button>
+              )}
+            </div>
+
+            <SliderOverride
+              label="Speed (MPH)"
+              min={0}
+              max={140}
+              step={1}
+              value={overrides.speedMph ?? Math.round(telemetry.speedMph.value ?? 0)}
+              active={overrides.speedMph !== undefined}
+              available={overrides.speedMph !== undefined || telemetry.speedMph.value !== null}
+              onChange={(v) => setOverrides({ ...overrides, speedMph: v })}
+            />
+            <SliderOverride
+              label="Engine RPM"
+              min={0}
+              max={7000}
+              step={50}
+              value={overrides.rpm ?? Math.round(telemetry.rpm.value ?? 850)}
+              active={overrides.rpm !== undefined}
+              available={overrides.rpm !== undefined || telemetry.rpm.value !== null}
+              onChange={(v) => setOverrides({ ...overrides, rpm: v })}
+            />
+            <SliderOverride
+              label="Turbo Boost (PSI)"
+              min={-10}
+              max={20}
+              step={0.5}
+              value={overrides.boostPsi ?? Number((telemetry.boostPsi.value ?? 0).toFixed(1))}
+              active={overrides.boostPsi !== undefined}
+              available={overrides.boostPsi !== undefined || telemetry.boostPsi.value !== null}
+              onChange={(v) => setOverrides({ ...overrides, boostPsi: v })}
+            />
+            <SliderOverride
+              label="Coolant (°C)"
+              min={40}
+              max={130}
+              step={1}
+              value={overrides.coolantTempC ?? Math.round(telemetry.coolantTempC.value ?? 90)}
+              active={overrides.coolantTempC !== undefined}
+              available={
+                overrides.coolantTempC !== undefined || telemetry.coolantTempC.value !== null
+              }
+              onChange={(v) => setOverrides({ ...overrides, coolantTempC: v })}
+            />
+            <SliderOverride
+              label="Fuel Level (%)"
+              min={0}
+              max={100}
+              step={1}
+              value={overrides.fuelLevelPct ?? Math.round(telemetry.fuelLevelPct.value ?? 75)}
+              active={overrides.fuelLevelPct !== undefined}
+              available={
+                overrides.fuelLevelPct !== undefined || telemetry.fuelLevelPct.value !== null
+              }
+              onChange={(v) => setOverrides({ ...overrides, fuelLevelPct: v })}
+            />
+            <SliderOverride
+              label="Est. Range (MI)"
+              min={0}
+              max={600}
+              step={5}
+              value={overrides.rangeMiles ?? Math.round(telemetry.rangeMiles.value ?? 320)}
+              active={overrides.rangeMiles !== undefined}
+              available={overrides.rangeMiles !== undefined || telemetry.rangeMiles.value !== null}
+              onChange={(v) => setOverrides({ ...overrides, rangeMiles: v })}
+            />
+            <SliderOverride
+              label="Outside Temp (°C)"
+              min={-15}
+              max={45}
+              step={0.5}
+              value={
+                overrides.outsideTempC ?? Number((telemetry.outsideTempC.value ?? 14.5).toFixed(1))
+              }
+              active={overrides.outsideTempC !== undefined}
+              available={
+                overrides.outsideTempC !== undefined || telemetry.outsideTempC.value !== null
+              }
+              onChange={(v) => setOverrides({ ...overrides, outsideTempC: v })}
+            />
+
+            <div className="space-y-1">
+              <span className="text-muted-foreground">Gear Override</span>
+              <div className="grid grid-cols-9 gap-1">
+                {GEARS.map((g) => (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    key={g}
+                    type="button"
+                    onClick={() => setOverrides({ ...overrides, gear: g })}
+                    className={`py-1 rounded font-bold border ${
+                      overrides.gear === g
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-secondary/60 text-secondary-foreground border-border"
+                    }`}
+                  >
+                    {g}
+                  </Button>
+                ))}
+              </div>
             </div>
           </section>
-        )}
 
-        {/* Manual Signal Overrides */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
-              Manual Signal Overrides
-            </h3>
-            {hasOverrides && (
-              <button
-                type="button"
-                onClick={() => setOverrides({})}
-                className="text-[11px] text-primary hover:underline"
-              >
-                Clear All
-              </button>
-            )}
-          </div>
-
-          <SliderOverride
-            label="Speed (MPH)"
-            min={0}
-            max={140}
-            step={1}
-            value={overrides.speedMph ?? Math.round(telemetry.speedMph.value ?? 0)}
-            active={overrides.speedMph !== undefined}
-            onChange={(v) => setOverrides({ ...overrides, speedMph: v })}
-          />
-          <SliderOverride
-            label="Engine RPM"
-            min={0}
-            max={7000}
-            step={50}
-            value={overrides.rpm ?? Math.round(telemetry.rpm.value ?? 850)}
-            active={overrides.rpm !== undefined}
-            onChange={(v) => setOverrides({ ...overrides, rpm: v })}
-          />
-          <SliderOverride
-            label="Turbo Boost (PSI)"
-            min={-10}
-            max={20}
-            step={0.5}
-            value={overrides.boostPsi ?? Number((telemetry.boostPsi.value ?? 0).toFixed(1))}
-            active={overrides.boostPsi !== undefined}
-            onChange={(v) => setOverrides({ ...overrides, boostPsi: v })}
-          />
-          <SliderOverride
-            label="Coolant (°C)"
-            min={40}
-            max={130}
-            step={1}
-            value={overrides.coolantTempC ?? Math.round(telemetry.coolantTempC.value ?? 90)}
-            active={overrides.coolantTempC !== undefined}
-            onChange={(v) => setOverrides({ ...overrides, coolantTempC: v })}
-          />
-          <SliderOverride
-            label="Fuel Level (%)"
-            min={0}
-            max={100}
-            step={1}
-            value={overrides.fuelLevelPct ?? Math.round(telemetry.fuelLevelPct.value ?? 75)}
-            active={overrides.fuelLevelPct !== undefined}
-            onChange={(v) => setOverrides({ ...overrides, fuelLevelPct: v })}
-          />
-          <SliderOverride
-            label="Est. Range (MI)"
-            min={0}
-            max={600}
-            step={5}
-            value={overrides.rangeMiles ?? Math.round(telemetry.rangeMiles.value ?? 320)}
-            active={overrides.rangeMiles !== undefined}
-            onChange={(v) => setOverrides({ ...overrides, rangeMiles: v })}
-          />
-          <SliderOverride
-            label="Outside Temp (°C)"
-            min={-15}
-            max={45}
-            step={0.5}
-            value={overrides.outsideTempC ?? Number((telemetry.outsideTempC.value ?? 14.5).toFixed(1))}
-            active={overrides.outsideTempC !== undefined}
-            onChange={(v) => setOverrides({ ...overrides, outsideTempC: v })}
-          />
-
-          <div className="space-y-1">
-            <span className="text-muted-foreground">Gear Override</span>
-            <div className="grid grid-cols-9 gap-1">
-              {GEARS.map((g) => (
-                <button
-                  key={g}
+          {/* Fault Injection (Stale / Invalid / Missing) */}
+          <section className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-destructive" />
+                <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+                  Fault Injection
+                </h3>
+              </div>
+              {hasFaults && (
+                <Button
+                  variant="ghost"
+                  size="sm"
                   type="button"
-                  onClick={() => setOverrides({ ...overrides, gear: g })}
-                  className={`py-1 rounded font-bold border ${
-                    overrides.gear === g
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary/60 text-secondary-foreground border-border"
-                  }`}
+                  onClick={() => {
+                    setFeedFrozen(false);
+                    setFaultInjections({});
+                  }}
+                  className="text-[11px] text-primary hover:underline"
                 >
-                  {g}
-                </button>
-              ))}
+                  Clear Faults
+                </Button>
+              )}
             </div>
-          </div>
-        </section>
 
-        {/* Fault Injection (Stale / Invalid / Missing) */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-destructive" />
-              <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
-                Fault Injection
-              </h3>
-            </div>
-            {hasFaults && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFeedFrozen(false);
-                  setFaultInjections({});
-                }}
-                className="text-[11px] text-primary hover:underline"
-              >
-                Clear Faults
-              </button>
-            )}
-          </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              onClick={() => setFeedFrozen(!feedFrozen)}
+              className={`w-full py-1.5 rounded-md font-semibold border transition-colors ${
+                feedFrozen
+                  ? "bg-destructive text-destructive-foreground border-destructive"
+                  : "bg-secondary/60 text-secondary-foreground border-border hover:bg-secondary"
+              }`}
+            >
+              {feedFrozen
+                ? "Feed Frozen (Stale Triggered) — Click to Resume"
+                : "Freeze Entire Telemetry Feed"}
+            </Button>
 
-          <button
-            type="button"
-            onClick={() => setFeedFrozen(!feedFrozen)}
-            className={`w-full py-1.5 rounded-md font-semibold border transition-colors ${
-              feedFrozen
-                ? "bg-destructive text-destructive-foreground border-destructive"
-                : "bg-secondary/60 text-secondary-foreground border-border hover:bg-secondary"
-            }`}
-          >
-            {feedFrozen ? "Feed Frozen (Stale Triggered) — Click to Resume" : "Freeze Entire Telemetry Feed"}
-          </button>
-
-          <div className="space-y-1.5">
-            {FAULT_SIGNALS.map(({ key, label }) => {
-              const activeMode = faultInjections[key] ?? "none";
-              return (
-                <div key={key} className="flex items-center justify-between gap-2">
-                  <span className="w-16 text-muted-foreground font-medium">{label}</span>
-                  <div className="grid grid-cols-4 gap-1 flex-1">
-                    {FAULT_MODES.map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setFaultInjections({ ...faultInjections, [key]: m })}
-                        className={`py-1 rounded text-[10px] font-semibold uppercase border ${
-                          activeMode === m
-                            ? m === "none"
-                              ? "bg-primary text-primary-foreground border-primary"
-                              : "bg-destructive text-destructive-foreground border-destructive"
-                            : "bg-secondary/40 text-muted-foreground border-border"
-                        }`}
-                      >
-                        {m === "none" ? "OK" : m}
-                      </button>
-                    ))}
+            <div className="space-y-1.5">
+              {FAULT_SIGNALS.map(({ key, label }) => {
+                const activeMode = faultInjections[key] ?? "none";
+                return (
+                  <div key={key} className="flex items-center justify-between gap-2">
+                    <span className="w-16 text-muted-foreground font-medium">{label}</span>
+                    <div className="grid grid-cols-4 gap-1 flex-1">
+                      {FAULT_MODES.map((m) => (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          key={m}
+                          type="button"
+                          onClick={() => setFaultInjections({ ...faultInjections, [key]: m })}
+                          className={`py-1 rounded text-[10px] font-semibold uppercase border ${
+                            activeMode === m
+                              ? m === "none"
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "bg-destructive text-destructive-foreground border-destructive"
+                              : "bg-secondary/40 text-muted-foreground border-border"
+                          }`}
+                        >
+                          {m === "none" ? "OK" : m}
+                        </Button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+                );
+              })}
+            </div>
+          </section>
 
-        {/* Warning Light Toggles */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
-              Warning Telltales
-            </h3>
-            {Object.values(warningOverrides).some(Boolean) && (
-              <button
-                type="button"
-                onClick={() => setWarningOverrides({})}
-                className="text-[11px] text-primary hover:underline"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {WARNING_KEYS.map(({ key, label }) => {
-              const active = Boolean(warningOverrides[key]);
-              return (
-                <button
-                  key={key}
+          {/* Warning Light Toggles */}
+          <section className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+                Warning Telltales
+              </h3>
+              {Object.keys(warningOverrides).length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
                   type="button"
-                  onClick={() => setWarningOverrides({ ...warningOverrides, [key]: !active })}
-                  className={`py-1.5 px-2 rounded text-left font-medium border transition-colors ${
-                    active
-                      ? "bg-destructive/90 text-destructive-foreground border-destructive"
-                      : "bg-secondary/40 text-secondary-foreground border-border hover:bg-secondary"
-                  }`}
+                  onClick={() => setWarningOverrides({})}
+                  className="text-[11px] text-primary hover:underline"
                 >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                  Clear
+                </Button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {WARNING_KEYS.map(({ key, label }) => {
+                const state = warningOverrides[key];
+                const active = state === true;
+                return (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      setWarningOverrides({
+                        ...warningOverrides,
+                        [key]:
+                          state === undefined
+                            ? true
+                            : state === true
+                              ? false
+                              : state === false
+                                ? null
+                                : true,
+                      })
+                    }
+                    className={`py-1.5 px-2 rounded text-left font-medium border transition-colors ${
+                      active
+                        ? "bg-destructive/90 text-destructive-foreground border-destructive"
+                        : "bg-secondary/40 text-secondary-foreground border-border hover:bg-secondary"
+                    }`}
+                  >
+                    {label} ·{" "}
+                    {state === true
+                      ? "ON"
+                      : state === false
+                        ? "OFF"
+                        : state === null
+                          ? "UNKNOWN"
+                          : "AUTO"}
+                  </Button>
+                );
+              })}
+            </div>
+          </section>
 
-        {/* Trip Reset */}
-        <section className="flex gap-2 pt-2 border-t border-border">
-          <button
-            type="button"
-            onClick={() => resetTrip("tripA")}
-            className="flex-1 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 font-semibold border border-border"
-          >
-            Reset Trip A
-          </button>
-          <button
-            type="button"
-            onClick={() => resetTrip("tripB")}
-            className="flex-1 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 font-semibold border border-border"
-          >
-            Reset Trip B
-          </button>
-        </section>
+          {/* Trip Reset */}
+          <section className="flex gap-2 pt-2 border-t border-border">
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              onClick={() => resetTrip("tripA")}
+              className="flex-1 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 font-semibold border border-border"
+            >
+              Reset Trip A
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              onClick={() => resetTrip("tripB")}
+              className="flex-1 py-1.5 rounded-md bg-secondary hover:bg-secondary/80 font-semibold border border-border"
+            >
+              Reset Trip B
+            </Button>
+          </section>
+        </fieldset>
       </div>
     </aside>
   );
@@ -479,6 +574,7 @@ function SliderOverride({
   step,
   value,
   active,
+  available,
   onChange,
 }: {
   label: string;
@@ -487,6 +583,7 @@ function SliderOverride({
   step: number;
   value: number;
   active: boolean;
+  available: boolean;
   onChange: (val: number) => void;
 }) {
   return (
@@ -495,7 +592,9 @@ function SliderOverride({
         <span className={active ? "text-primary font-semibold" : "text-muted-foreground"}>
           {label}
         </span>
-        <span className="cluster-mono font-semibold text-foreground">{value}</span>
+        <span className="cluster-mono font-semibold text-foreground">
+          {available ? value : "--"}
+        </span>
       </div>
       <input
         type="range"

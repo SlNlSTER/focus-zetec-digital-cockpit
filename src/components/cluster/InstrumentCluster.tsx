@@ -172,6 +172,7 @@ export function InstrumentCluster() {
             tripMode={activeTripMode}
             onCycleTripMode={cycleTripMode}
             theme={theme}
+            dataOrigin={telemetry.dataOrigin}
             sweepProgress={sweepProgress}
           />
 

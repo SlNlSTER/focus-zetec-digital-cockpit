@@ -1,94 +1,99 @@
-"""FastAPI read-only telemetry WebSocket server for local bench testing and Raspberry Pi 5.
-
-Endpoint:
-    ws://localhost:8765/ws/telemetry
-
-Strictly read-only: streams simulated telemetry frames (`dataOrigin="simulated"`)
-and does not implement vehicle control commands or direct vehicle communication.
-"""
-
+"""Local-only, bounded, read-only simulated telemetry transport. No vehicle commands."""
 from __future__ import annotations
-
 import asyncio
+import logging
+import os
 import time
-from typing import cast
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-
 from app.models import DriveScenario, HealthResponse
 from app.providers import SimulatedEcoBoostProvider, TelemetryProvider
 
-VALID_SCENARIOS: set[str] = {"idle", "city", "motorway", "spirited", "coldStart"}
-
+logger = logging.getLogger("telemetry")
+DEFAULT_ORIGINS = [f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in (8080, 5173, 4173)]
 
 def create_provider(scenario: DriveScenario = "city") -> TelemetryProvider:
-    """Factory for the active telemetry provider.
-
-    Returns the simulated provider for bench testing. A future hardware CAN/OBD-II
-    provider can be swapped in here while preserving the same read-only interface.
-    """
     return SimulatedEcoBoostProvider(scenario=scenario)
 
+def create_app(*, allowed_origins: list[str] | None = None, max_connections: int = 4) -> FastAPI:
+    if max_connections < 1:
+        raise ValueError("max_connections must be positive")
+    origins = DEFAULT_ORIGINS if allowed_origins is None else allowed_origins
+    app = FastAPI(title="Focus Mk3.5 — Read-only Bench Telemetry", version="2.0.0")
+    app.state.active_connections = 0
+    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET"], allow_headers=[])
 
-app = FastAPI(
-    title="Focus Mk3.5 Digital Instrument Cluster — Telemetry Backend",
-    version="1.0.0",
-    description=(
-        "Offline, read-only simulated telemetry WebSocket server for the 2017 Ford Focus "
-        "Mk3.5 Zetec 1.0 EcoBoost digital instrument cluster prototype."
-    ),
+    @app.get("/health", response_model=HealthResponse)
+    async def health() -> HealthResponse:
+        provider = create_provider()
+        return HealthResponse(status="ok", providerId=provider.provider_id, dataOrigin=provider.data_origin)
+
+    @app.websocket("/ws/telemetry")
+    async def telemetry_websocket(websocket: WebSocket, scenario: DriveScenario = Query(default="city"),
+                                  hz: int = Query(default=30, ge=1, le=60)) -> None:
+        # CORS middleware does not secure WebSockets. Deny missing/null/foreign origins.
+        if websocket.headers.get("origin") not in origins:
+            await websocket.close(code=1008, reason="Origin not allowed")
+            return
+        if app.state.active_connections >= max_connections:
+            await websocket.close(code=1013, reason="Connection limit reached")
+            return
+        # Atomic within a single event loop; run.py deliberately uses exactly one worker.
+        app.state.active_connections += 1
+        receiver: asyncio.Task | None = None
+        sender: asyncio.Task | None = None
+        try:
+            await websocket.accept()
+            provider = create_provider(scenario)
+
+            async def receive_only_disconnects() -> None:
+                while True:
+                    message = await websocket.receive()
+                    if message["type"] == "websocket.disconnect":
+                        return
+                    # No inbound telemetry, commands, or heartbeats are defined. Reject ALL messages.
+                    await websocket.close(code=1008, reason="Read-only endpoint rejects inbound messages")
+                    return
+
+            async def stream() -> None:
+                last_perf = time.perf_counter()
+                last_timestamp = 0
+                last_sequence = -1
+                while True:
+                    now_perf = time.perf_counter()
+                    now_ms = int(time.time() * 1000)
+                    frame = provider.sample(dt_sec=now_perf - last_perf, now_ms=now_ms)
+                    last_perf = now_perf
+                    if frame.sequence <= last_sequence or frame.timestamp < last_timestamp:
+                        raise ValueError("Provider emitted duplicate or out-of-order frame")
+                    last_sequence, last_timestamp = frame.sequence, frame.timestamp
+                    await websocket.send_text(frame.model_dump_json())
+                    await asyncio.sleep(1.0 / hz)
+
+            receiver = asyncio.create_task(receive_only_disconnects())
+            sender = asyncio.create_task(stream())
+            done, _ = await asyncio.wait({receiver, sender}, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        except (WebSocketDisconnect, ConnectionError, OSError):
+            pass
+        except Exception:
+            logger.exception("Telemetry stream failed")
+            try:
+                await websocket.close(code=1011, reason="Telemetry provider unavailable")
+            except (RuntimeError, WebSocketDisconnect, OSError):
+                pass
+        finally:
+            for task in (receiver, sender):
+                if task is not None and not task.done():
+                    task.cancel()
+            app.state.active_connections -= 1
+            # Release the slot before any cancellable await (including ASGI shutdown).
+            await asyncio.gather(*(task for task in (receiver, sender) if task is not None), return_exceptions=True)
+
+    return app
+
+app = create_app(
+    allowed_origins=[origin.strip() for origin in os.environ.get("TELEMETRY_ALLOWED_ORIGINS", ",".join(DEFAULT_ORIGINS)).split(",") if origin.strip()],
+    max_connections=int(os.environ.get("TELEMETRY_MAX_CONNECTIONS", "4")),
 )
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:8080",
-        "http://127.0.0.1:8080",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-    ],
-    allow_methods=["GET"],
-    allow_headers=["*"],
-)
-
-
-@app.get("/health", response_model=HealthResponse)
-async def health() -> HealthResponse:
-    provider = create_provider()
-    return HealthResponse(
-        status="ok",
-        providerId=provider.provider_id,
-        dataOrigin=provider.data_origin,
-        readOnly=True,
-        websocketPath="/ws/telemetry",
-    )
-
-
-@app.websocket("/ws/telemetry")
-async def telemetry_websocket(
-    websocket: WebSocket,
-    scenario: str = Query(default="city"),
-    hz: int = Query(default=30, ge=1, le=60),
-) -> None:
-    """Stream read-only JSON telemetry frames over ws://localhost:8765/ws/telemetry."""
-    await websocket.accept()
-    selected: DriveScenario = cast(
-        DriveScenario, scenario if scenario in VALID_SCENARIOS else "city"
-    )
-    provider = create_provider(scenario=selected)
-    interval = 1.0 / float(hz)
-    last_perf = time.perf_counter()
-
-    try:
-        while True:
-            now_perf = time.perf_counter()
-            dt_sec = now_perf - last_perf
-            last_perf = now_perf
-
-            frame = provider.sample(dt_sec=dt_sec, now_ms=int(time.time() * 1000))
-            await websocket.send_text(frame.model_dump_json())
-            await asyncio.sleep(interval)
-    except WebSocketDisconnect:
-        return
