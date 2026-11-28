@@ -1,0 +1,6 @@
+t_sec,veh_speed_kmh,eng_rpm,map_bar,baro_kpa,eng_load_ratio,throttle_pct,coolant_f,coolant_ts_sec,fuel_pct,range_km,amb_temp_c,ecu_mv,gear_pos,ign_state,lights,cruise,start_stop,fog_front,fog_rear,boot_ajar
+0.0,108.0,2310,1.28,101.4,0.52,29.5,194.0,0.0,62.0,490,13.5,14250,6,on,auto,active,ready,false,false,false
+1.0,112.6,2405,1.42,101.4,0.61,36.2,194.5,0.0,61.9,488,13.5,14240,6,on,auto,active,ready,false,false,false
+2.0,114.2,2440,1.35,101.4,0.56,33.0,195.0,2.0,61.8,NA,13.5,14260,6,on,dipped,active,ready,true,false,false
+3.0,104.5,2230,0.92,101.3,0.28,14.0,194.8,2.0,61.7,484,13.0,14210,6,on,dipped,standby,ready,true,true,false
+4.0,96.0,2050,0.86,101.3,0.24,11.5,NA,2.0,61.7,482,13.0,14190,5,on,auto,standby,ready,false,false,false

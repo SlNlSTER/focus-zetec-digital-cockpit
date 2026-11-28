@@ -1,15 +1,24 @@
+import { useState } from "react";
 import { X, RotateCcw, Radio, AlertTriangle, Gauge } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTelemetry } from "@/telemetry/provider";
 import type {
+  AutoStartStopStatus,
   ClusterTheme,
+  CruiseControlStatus,
+  DoorStatusState,
   DriveScenario,
   FaultInjectionMode,
   GearValue,
+  HeadlightStatus,
+  IgnitionStatus,
   SignalKey,
   TelemetrySource,
+  VehicleWarningMessage,
   WarningLightsState,
 } from "@/telemetry/types";
+import { RecordingPanel } from "./RecordingPanel";
+import { TelemetryInspector } from "./TelemetryInspector";
 
 interface DeveloperPanelProps {
   open: boolean;
@@ -20,6 +29,7 @@ interface DeveloperPanelProps {
 const THEMES: ClusterTheme[] = ["normal", "sport", "eco", "night"];
 const SOURCES: { id: TelemetrySource; label: string }[] = [
   { id: "simulator", label: "Simulator" },
+  { id: "recorded", label: "Recorded" },
   { id: "ws-loopback", label: "WS Loopback" },
   { id: "websocket", label: "Live WebSocket" },
 ];
@@ -31,6 +41,10 @@ const SCENARIOS: { id: DriveScenario; label: string }[] = [
   { id: "coldStart", label: "Cold Start" },
 ];
 const GEARS: GearValue[] = ["P", "R", "N", "1", "2", "3", "4", "5", "6"];
+const IGNITION_STATES: IgnitionStatus[] = ["off", "accessory", "on", "crank"];
+const HEADLIGHT_STATES: HeadlightStatus[] = ["off", "sidelights", "dipped", "auto", "mainBeam"];
+const CRUISE_STATES: CruiseControlStatus[] = ["off", "standby", "active", "limiter"];
+const START_STOP_STATES: AutoStartStopStatus[] = ["off", "ready", "active", "inhibited"];
 const FAULT_SIGNALS: { key: SignalKey; label: string }[] = [
   { key: "speedMph", label: "Speed" },
   { key: "rpm", label: "RPM" },
@@ -40,6 +54,12 @@ const FAULT_SIGNALS: { key: SignalKey; label: string }[] = [
   { key: "rangeMiles", label: "Range" },
   { key: "outsideTempC", label: "Ext Temp" },
   { key: "gear", label: "Gear" },
+  { key: "intakeMapKpa", label: "MAP" },
+  { key: "barometricPressureKpa", label: "Baro" },
+  { key: "engineLoadPct", label: "Load" },
+  { key: "throttlePositionPct", label: "Throttle" },
+  { key: "controlModuleVoltageV", label: "Voltage" },
+  { key: "ignitionStatus", label: "Ignition" },
 ];
 const FAULT_MODES: FaultInjectionMode[] = ["none", "stale", "invalid", "missing"];
 const WARNING_KEYS: { key: keyof WarningLightsState; label: string }[] = [
@@ -54,11 +74,31 @@ const WARNING_KEYS: { key: keyof WarningLightsState; label: string }[] = [
   { key: "parkingBrake", label: "Park Brake" },
   { key: "lowFuel", label: "Low Fuel" },
   { key: "highBeam", label: "High Beam" },
+  { key: "frontFog", label: "Front Fog" },
+  { key: "rearFog", label: "Rear Fog" },
   { key: "turnLeft", label: "Turn Left" },
   { key: "turnRight", label: "Turn Right" },
+  { key: "airbag", label: "Airbag / SRS" },
+  { key: "brakeSystem", label: "Brake Sys" },
+  { key: "powerSteering", label: "EPAS Steer" },
+  { key: "powertrainMalfunction", label: "PT Wrench" },
+];
+const DOOR_LIST: { key: keyof DoorStatusState; label: string }[] = [
+  { key: "driver", label: "Driver Door" },
+  { key: "passenger", label: "Pass. Door" },
+  { key: "rearLeft", label: "Rear Left" },
+  { key: "rearRight", label: "Rear Right" },
+  { key: "boot", label: "Boot / Lid" },
+];
+const MESSAGE_PRESETS: Omit<VehicleWarningMessage, "timestamp">[] = [
+  { id: "msg-door", code: "IPC-DOOR-FL", severity: "warning", title: "Driver Door Open", detail: "Close driver door before moving off.", active: true },
+  { id: "msg-pt", code: "IPC-PT-WRENCH", severity: "critical", title: "Engine Malfunction — Service Now", detail: "Powertrain output reduced.", active: true },
+  { id: "msg-brake", code: "IPC-BRK-SYS", severity: "critical", title: "Brake System Fault", detail: "Stop safely and inspect brake fluid.", active: true },
+  { id: "msg-ass", code: "IPC-ASS-ACT", severity: "info", title: "Auto Start-Stop Active", detail: "Depress clutch to restart engine.", active: true },
 ];
 
 export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPanelProps) {
+  const [tab, setTab] = useState<"controls" | "recordings" | "inspector">("controls");
   const {
     telemetry,
     benchTesting,
@@ -79,6 +119,10 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
     setFaultInjections,
     warningOverrides,
     setWarningOverrides,
+    doorOverrides,
+    setDoorOverrides,
+    messageOverrides,
+    setMessageOverrides,
     feedFrozen,
     setFeedFrozen,
     resetTrip,
@@ -88,6 +132,15 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
 
   const hasOverrides = Object.keys(overrides).length > 0;
   const hasFaults = feedFrozen || Object.values(faultInjections).some((m) => m && m !== "none");
+  const benchDisabled = source === "websocket" || source === "recorded";
+  const originBadge =
+    telemetry.dataOrigin === "simulated"
+      ? "SIMULATED DATA"
+      : telemetry.dataOrigin === "recorded"
+        ? "RECORDED DATA"
+        : telemetry.dataOrigin === "vehicle"
+          ? "VEHICLE DATA"
+          : "UNLABELLED";
 
   return (
     <aside
@@ -111,6 +164,30 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
         </Button>
       </div>
 
+      {/* Console Mode Tabs */}
+      <div className="grid grid-cols-3 border-b border-border text-[11px] font-semibold uppercase tracking-wider">
+        {(
+          [
+            ["controls", "Controls"],
+            ["recordings", "Recordings"],
+            ["inspector", "Inspector"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={`py-2 border-b-2 transition-colors ${
+              tab === id
+                ? "border-primary text-primary bg-secondary/40"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="flex-1 overflow-y-auto p-4 space-y-5 text-xs">
         {/* Telemetry Health Status */}
         <section className="p-3 rounded-lg bg-secondary/50 border border-border space-y-1.5">
@@ -125,11 +202,7 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
           <div className="cluster-mono text-[11px] flex items-center justify-between">
             <span className="text-muted-foreground truncate">{telemetry.providerId}</span>
             <span className="px-1.5 py-0.5 rounded bg-secondary border border-border font-bold uppercase text-foreground">
-              {telemetry.dataOrigin === "simulated"
-                ? "SIMULATED DATA"
-                : telemetry.dataOrigin === "vehicle"
-                  ? "VEHICLE DATA"
-                  : "UNLABELLED"}
+              {originBadge}
             </span>
           </div>
           <div className="cluster-mono text-[11px] text-muted-foreground flex justify-between">
@@ -157,6 +230,11 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
           )}
         </section>
 
+        {tab === "inspector" && <TelemetryInspector telemetry={telemetry} />}
+        {tab === "recordings" && <RecordingPanel />}
+
+        {tab === "controls" && (
+          <>
         {/* Theme & Startup */}
         <section className="space-y-2">
           <div className="flex items-center justify-between">
@@ -202,7 +280,7 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
               Telemetry Source
             </h3>
           </div>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             {SOURCES.map((s) => (
               <Button
                 variant="ghost"
@@ -249,17 +327,17 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
             type="checkbox"
             aria-label="Enable bench-testing overrides"
             checked={benchTesting}
-            disabled={source === "websocket"}
+            disabled={benchDisabled}
             onChange={(e) => setBenchTesting(e.target.checked)}
             className="accent-primary"
           />
         </label>
         <fieldset
-          disabled={!benchTesting || source === "websocket"}
+          disabled={!benchTesting || benchDisabled}
           className="space-y-5 disabled:opacity-50"
         >
           {/* Drive Scenarios */}
-          {source !== "websocket" && (
+          {!benchDisabled && (
             <section className="space-y-2">
               <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
                 Drive Scenario (1.0 EcoBoost)
@@ -382,6 +460,73 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
               }
               onChange={(v) => setOverrides({ ...overrides, outsideTempC: v })}
             />
+            <SliderOverride
+              label="Intake MAP (kPa)"
+              min={15}
+              max={260}
+              step={1}
+              value={overrides.intakeMapKpa ?? Math.round(telemetry.intakeMapKpa.value ?? 101)}
+              active={overrides.intakeMapKpa !== undefined}
+              available={overrides.intakeMapKpa !== undefined || telemetry.intakeMapKpa.value !== null}
+              onChange={(v) => setOverrides({ ...overrides, intakeMapKpa: v })}
+            />
+            <SliderOverride
+              label="Atmospheric Pressure (kPa)"
+              min={80}
+              max={110}
+              step={0.5}
+              value={
+                overrides.barometricPressureKpa ??
+                Number((telemetry.barometricPressureKpa.value ?? 101.3).toFixed(1))
+              }
+              active={overrides.barometricPressureKpa !== undefined}
+              available={
+                overrides.barometricPressureKpa !== undefined ||
+                telemetry.barometricPressureKpa.value !== null
+              }
+              onChange={(v) => setOverrides({ ...overrides, barometricPressureKpa: v })}
+            />
+            <SliderOverride
+              label="Engine Load (%)"
+              min={0}
+              max={100}
+              step={1}
+              value={overrides.engineLoadPct ?? Math.round(telemetry.engineLoadPct.value ?? 25)}
+              active={overrides.engineLoadPct !== undefined}
+              available={overrides.engineLoadPct !== undefined || telemetry.engineLoadPct.value !== null}
+              onChange={(v) => setOverrides({ ...overrides, engineLoadPct: v })}
+            />
+            <SliderOverride
+              label="Throttle Position (%)"
+              min={0}
+              max={100}
+              step={1}
+              value={
+                overrides.throttlePositionPct ?? Math.round(telemetry.throttlePositionPct.value ?? 5)
+              }
+              active={overrides.throttlePositionPct !== undefined}
+              available={
+                overrides.throttlePositionPct !== undefined ||
+                telemetry.throttlePositionPct.value !== null
+              }
+              onChange={(v) => setOverrides({ ...overrides, throttlePositionPct: v })}
+            />
+            <SliderOverride
+              label="Control Module Voltage (V)"
+              min={9}
+              max={16}
+              step={0.1}
+              value={
+                overrides.controlModuleVoltageV ??
+                Number((telemetry.controlModuleVoltageV.value ?? 14.2).toFixed(1))
+              }
+              active={overrides.controlModuleVoltageV !== undefined}
+              available={
+                overrides.controlModuleVoltageV !== undefined ||
+                telemetry.controlModuleVoltageV.value !== null
+              }
+              onChange={(v) => setOverrides({ ...overrides, controlModuleVoltageV: v })}
+            />
 
             <div className="space-y-1">
               <span className="text-muted-foreground">Gear Override</span>
@@ -404,6 +549,31 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
                 ))}
               </div>
             </div>
+
+            <EnumSelector
+              label="Ignition Status"
+              options={IGNITION_STATES}
+              value={overrides.ignitionStatus}
+              onSelect={(v) => setOverrides({ ...overrides, ignitionStatus: v })}
+            />
+            <EnumSelector
+              label="Headlight Status"
+              options={HEADLIGHT_STATES}
+              value={overrides.headlightStatus}
+              onSelect={(v) => setOverrides({ ...overrides, headlightStatus: v })}
+            />
+            <EnumSelector
+              label="Cruise Control"
+              options={CRUISE_STATES}
+              value={overrides.cruiseControlStatus}
+              onSelect={(v) => setOverrides({ ...overrides, cruiseControlStatus: v })}
+            />
+            <EnumSelector
+              label="Auto Start-Stop"
+              options={START_STOP_STATES}
+              value={overrides.autoStartStopStatus}
+              onSelect={(v) => setOverrides({ ...overrides, autoStartStopStatus: v })}
+            />
           </section>
 
           {/* Fault Injection (Stale / Invalid / Missing) */}
@@ -540,6 +710,114 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
             </div>
           </section>
 
+          {/* Doors & Boot Status */}
+          <section className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+                Doors &amp; Boot Status
+              </h3>
+              {Object.keys(doorOverrides).length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={() => setDoorOverrides({})}
+                  className="text-[11px] text-primary hover:underline"
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {DOOR_LIST.map(({ key, label }) => {
+                const state = doorOverrides[key];
+                return (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      setDoorOverrides({
+                        ...doorOverrides,
+                        [key]:
+                          state === undefined
+                            ? true
+                            : state === true
+                              ? false
+                              : state === false
+                                ? null
+                                : true,
+                      })
+                    }
+                    className={`py-1.5 px-2 rounded text-left font-medium border transition-colors ${
+                      state === true
+                        ? "bg-destructive/90 text-destructive-foreground border-destructive"
+                        : "bg-secondary/40 text-secondary-foreground border-border hover:bg-secondary"
+                    }`}
+                  >
+                    {label} ·{" "}
+                    {state === true
+                      ? "OPEN"
+                      : state === false
+                        ? "CLOSED"
+                        : state === null
+                          ? "UNKNOWN"
+                          : "AUTO"}
+                  </Button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Structured Warning Messages */}
+          <section className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+                Vehicle Warning Messages
+              </h3>
+              {messageOverrides !== null && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={() => setMessageOverrides(null)}
+                  className="text-[11px] text-primary hover:underline"
+                >
+                  Auto
+                </Button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {MESSAGE_PRESETS.map((preset) => {
+                const active = messageOverrides?.some((m) => m.id === preset.id) ?? false;
+                return (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      const current = messageOverrides ?? [];
+                      if (active) {
+                        setMessageOverrides(current.filter((m) => m.id !== preset.id));
+                      } else {
+                        setMessageOverrides([...current, { ...preset, timestamp: Date.now() }]);
+                      }
+                    }}
+                    className={`py-1.5 px-2 rounded text-left text-[11px] font-medium border truncate ${
+                      active
+                        ? "bg-destructive/90 text-destructive-foreground border-destructive"
+                        : "bg-secondary/40 text-secondary-foreground border-border hover:bg-secondary"
+                    }`}
+                  >
+                    {preset.title}
+                  </Button>
+                );
+              })}
+            </div>
+          </section>
+
           {/* Trip Reset */}
           <section className="flex gap-2 pt-2 border-t border-border">
             <Button
@@ -562,8 +840,46 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
             </Button>
           </section>
         </fieldset>
+          </>
+        )}
       </div>
     </aside>
+  );
+}
+
+function EnumSelector<T extends string>({
+  label,
+  options,
+  value,
+  onSelect,
+}: {
+  label: string;
+  options: readonly T[];
+  value: T | undefined;
+  onSelect: (val: T) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <span className="text-muted-foreground">{label}</span>
+      <div className="flex flex-wrap gap-1">
+        {options.map((opt) => (
+          <Button
+            variant="ghost"
+            size="sm"
+            key={opt}
+            type="button"
+            onClick={() => onSelect(opt)}
+            className={`px-2 py-1 rounded text-[10px] font-semibold uppercase border ${
+              value === opt
+                ? "bg-primary text-primary-foreground border-primary"
+                : "bg-secondary/60 text-secondary-foreground border-border"
+            }`}
+          >
+            {opt}
+          </Button>
+        ))}
+      </div>
+    </div>
   );
 }
 

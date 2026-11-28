@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { EcoBoostSimulator } from "@/telemetry/simulator";
-import { DEFAULT_WARNINGS, type RawTelemetryFrame } from "@/telemetry/types";
+import {
+  mapRecordedRowToFrame,
+  parseRecordingText,
+  DEFAULT_MISSING_TOKENS,
+} from "@/telemetry/recording-mapper";
+import { SYNTHETIC_RECORDINGS } from "@/telemetry/synthetic-recordings";
+import { DEFAULT_DOORS, DEFAULT_WARNINGS, type RawTelemetryFrame } from "@/telemetry/types";
 import {
   createEmptyProcessedTelemetry,
   NUMERIC_SIGNAL_SPECS,
@@ -25,7 +31,18 @@ function frame(overrides: RawTelemetryFrame = {}): RawTelemetryFrame {
     rangeMiles: 320,
     outsideTempC: 14,
     gear: "6",
+    ignitionStatus: "on",
+    intakeMapKpa: 130.2,
+    barometricPressureKpa: 101.3,
+    engineLoadPct: 48.5,
+    throttlePositionPct: 26.0,
+    controlModuleVoltageV: 14.2,
+    headlightStatus: "auto",
+    cruiseControlStatus: "active",
+    autoStartStopStatus: "ready",
     warnings: { ...DEFAULT_WARNINGS },
+    doors: { ...DEFAULT_DOORS },
+    messages: [],
     trip: {
       odometerMiles: 100,
       tripAMiles: 3,
@@ -91,7 +108,7 @@ describe("Telemetry reliability", () => {
     expect(stale.coolantTempC.value).toBe(90);
     expect(stale.warnings.checkEngine).toBeNull();
     expect(stale.warningSignals.checkEngine.status).toBe("stale");
-    expect(stale.staleCount).toBe(17);
+    expect(stale.staleCount).toBe(27);
     expect(refreshTelemetryStaleness(stale, now + 10001, "disconnected").trip.avgMpg).toBeNull();
   });
   it("does not use a fresh frame timestamp to renew older samples", () => {
@@ -103,7 +120,15 @@ describe("Telemetry reliability", () => {
       frame({
         timestamp: now + 3000,
         sequence: 2,
-        signalTimestamps: { ...timestamps, speedMph: now - 2000, gear: now },
+        signalTimestamps: {
+          ...timestamps,
+          speedMph: now - 2000,
+          gear: now,
+          ignitionStatus: now,
+          headlightStatus: now,
+          cruiseControlStatus: now,
+          autoStartStopStatus: now,
+        },
       }),
       fresh,
       now + 3000,
@@ -197,8 +222,90 @@ describe("Telemetry reliability", () => {
   });
   it("keeps simulated, vehicle and unlabelled origins distinct", () => {
     expect(process(frame({ dataOrigin: "simulated" })).dataOrigin).toBe("simulated");
+    expect(process(frame({ dataOrigin: "recorded" })).dataOrigin).toBe("recorded");
     expect(process(frame()).dataOrigin).toBe("vehicle");
     expect(process(frame({ dataOrigin: undefined })).dataOrigin).toBe("unknown");
+  });
+  it("validates expanded powertrain, status, door, warning and structured message fields", () => {
+    const res = process(
+      frame({
+        ignitionStatus: "crank",
+        intakeMapKpa: 155.4,
+        barometricPressureKpa: 100.8,
+        engineLoadPct: 68,
+        throttlePositionPct: 44,
+        controlModuleVoltageV: 14.1,
+        headlightStatus: "dipped",
+        cruiseControlStatus: "limiter",
+        autoStartStopStatus: "inhibited",
+        warnings: { ...DEFAULT_WARNINGS, airbag: true, brakeSystem: true, frontFog: true },
+        doors: { ...DEFAULT_DOORS, driver: true, boot: null },
+        messages: [
+          {
+            id: "m1",
+            code: "IPC-BRK",
+            severity: "critical",
+            title: "Brake System Fault",
+            detail: "Stop safely",
+            active: true,
+            timestamp: now,
+          },
+        ],
+      }),
+    );
+    expect(res.ignitionStatus.value).toBe("crank");
+    expect(res.intakeMapKpa.value).toBe(155.4);
+    expect(res.controlModuleVoltageV.value).toBe(14.1);
+    expect(res.warnings.airbag).toBe(true);
+    expect(res.warnings.brakeSystem).toBe(true);
+    expect(res.warnings.frontFog).toBe(true);
+    expect(res.doors.driver).toBe(true);
+    expect(res.doors.boot).toBeNull();
+    expect(res.messages).toHaveLength(1);
+    expect(res.messages[0]?.code).toBe("IPC-BRK");
+  });
+  it("never labels recorded telemetry as live vehicle data even when raw log claims vehicle", () => {
+    const faultPreset = SYNTHETIC_RECORDINGS.find((r) => r.id === "fault-degradation-json")!;
+    const parsed = parseRecordingText(faultPreset.content, "json");
+    const mapped = mapRecordedRowToFrame(parsed.rows[0]!, faultPreset.mapping, 1, now, now);
+    const processed = processTelemetryFrame(
+      mapped,
+      createEmptyProcessedTelemetry("recorded", "connected", now),
+      now,
+      "recorded",
+      "connected",
+    );
+    expect(mapped.dataOrigin).toBe("recorded");
+    expect(processed.dataOrigin).toBe("recorded");
+    expect(processed.warnings.airbag).toBe(true);
+    expect(processed.doors.boot).toBe(true);
+  });
+  it("maps CSV recordings with unit conversions, independent timestamps and missing tokens", () => {
+    const csvPreset = SYNTHETIC_RECORDINGS.find((r) => r.id === "motorway-metric-csv")!;
+    const parsed = parseRecordingText(csvPreset.content, "csv");
+    expect(parsed.rows).toHaveLength(5);
+    // Row index 2 has t_sec=2.0, veh_speed_kmh=114.2, map_bar=1.35, eng_load_ratio=0.56, coolant_f=195.0, range_km=NA, ecu_mv=14260
+    const mapped = mapRecordedRowToFrame(parsed.rows[2]!, csvPreset.mapping, 1, now, now - 2000);
+    const processed = processTelemetryFrame(
+      mapped,
+      createEmptyProcessedTelemetry("recorded", "connected", now),
+      now,
+      "recorded",
+      "connected",
+    );
+    expect(processed.dataOrigin).toBe("recorded");
+    expect(processed.speedMph.value).toBeCloseTo(70.96, 1);
+    expect(processed.intakeMapKpa.value).toBeCloseTo(135, 1);
+    expect(processed.engineLoadPct.value).toBeCloseTo(56, 1);
+    expect(processed.coolantTempC.value).toBeCloseTo(90.56, 1);
+    expect(processed.controlModuleVoltageV.value).toBeCloseTo(14.26, 2);
+    expect(processed.rangeMiles.status).toBe("missing");
+    expect(processed.warnings.frontFog).toBe(true);
+    // Row index 1 has t_sec=1.0 and coolant_ts_sec=0.0 -> independent timestamp is 1000ms older than frame
+    const row1 = mapRecordedRowToFrame(parsed.rows[1]!, csvPreset.mapping, 2, now + 1000, now - 1000);
+    const sigTs = row1.signalTimestamps as Record<string, number>;
+    expect(sigTs["coolantTempC"]).toBe((row1.timestamp as number) - 1000);
+    expect(DEFAULT_MISSING_TOKENS).toContain("NA");
   });
   it("does not switch to simulation after a backend crash", () => {
     const crashed = refreshTelemetryStaleness(process(frame()), now + 11000, "disconnected");

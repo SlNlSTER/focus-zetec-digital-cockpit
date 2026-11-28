@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import math
 from app.models import (
+    AutoStartStopStatus,
+    CruiseControlStatus,
     DataOrigin,
+    DoorStatus,
     DriveScenario,
     GearValue,
+    HeadlightStatus,
     ShiftHint,
     TelemetryFrame,
     TripComputer,
+    VehicleWarningMessage,
     WarningLights,
 )
 from .base import TelemetryProvider
@@ -43,6 +48,7 @@ class SimulatedEcoBoostProvider(TelemetryProvider):
         self._coolant_temp_c = 88.0
         self._fuel_level_pct = 74.0
         self._outside_temp_c = 14.5
+        self._barometric_kpa = 101.3
         self._gear_num = 0
         self._odometer_miles = 48214.6
         self._trip_a_miles = 18.4
@@ -191,6 +197,51 @@ class SimulatedEcoBoostProvider(TelemetryProvider):
         warnings = WarningLights(**warning_values)
 
         avg_speed = int(round(max(0.0, self._trip_a_miles / max(0.05, self._drive_time_sec / 3600.0))))
+        intake_map_kpa = max(15.0, min(260.0, self._barometric_kpa + self._boost_psi * 6.89476))
+        engine_load_pct = max(
+            12.0,
+            min(100.0, 18.0 + max(0.0, (intake_map_kpa - 35.0) / 185.0) * 82.0),
+        )
+        throttle_pct = max(
+            3.5,
+            min(100.0, 4.0 + max(0.0, load_factor) * 86.0 if self._speed_mph > 0.5 else 4.2),
+        )
+        voltage_v = 14.2 + math.sin(self._elapsed_sec * 0.7) * 0.12
+        headlight: HeadlightStatus = "auto" if self._scenario != "idle" else "sidelights"
+        cruise: CruiseControlStatus = "active" if self._scenario == "motorway" and self._speed_mph > 55 else "standby"
+        start_stop: AutoStartStopStatus = (
+            "inhibited"
+            if self._coolant_temp_c < 65.0
+            else "ready"
+            if self._speed_mph < 1.0
+            else "ready"
+        )
+        doors = DoorStatus(driver=False, passenger=False, rearLeft=False, rearRight=False, boot=False)
+        messages: list[VehicleWarningMessage] = []
+        if self._fuel_level_pct <= 14.0:
+            messages.append(
+                VehicleWarningMessage(
+                    id="low-fuel",
+                    code="IPC-FUEL-LOW",
+                    severity="warning",
+                    title="Low Fuel Level",
+                    detail=f"Estimated range {max(0, min(999, range_miles))} miles remaining.",
+                    active=True,
+                    timestamp=now_ms,
+                )
+            )
+        if self._coolant_temp_c >= 112.0:
+            messages.append(
+                VehicleWarningMessage(
+                    id="coolant-overtemp",
+                    code="IPC-ENG-TEMP",
+                    severity="critical",
+                    title="Engine Coolant Overtemperature",
+                    detail="Stop safely and allow engine to cool.",
+                    active=True,
+                    timestamp=now_ms,
+                )
+            )
 
         return TelemetryFrame(
             timestamp=now_ms,
@@ -206,7 +257,18 @@ class SimulatedEcoBoostProvider(TelemetryProvider):
             outsideTempC=round(self._outside_temp_c, 1),
             gear=gear_val,
             shiftHint=shift_hint,
+            ignitionStatus="on",
+            intakeMapKpa=round(intake_map_kpa, 1),
+            barometricPressureKpa=round(self._barometric_kpa, 1),
+            engineLoadPct=round(engine_load_pct, 1),
+            throttlePositionPct=round(throttle_pct, 1),
+            controlModuleVoltageV=round(voltage_v, 2),
+            headlightStatus=headlight,
+            cruiseControlStatus=cruise,
+            autoStartStopStatus=start_stop,
             warnings=warnings,
+            doors=doors,
+            messages=messages,
             trip=TripComputer(
                 odometerMiles=round(self._odometer_miles, 1),
                 tripAMiles=round(self._trip_a_miles, 1),

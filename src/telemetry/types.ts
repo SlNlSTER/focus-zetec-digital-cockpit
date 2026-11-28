@@ -1,14 +1,24 @@
 export type SignalStatus = "valid" | "stale" | "invalid" | "missing";
 
-export type DataOrigin = "simulated" | "vehicle" | "unknown";
+export type DataOrigin = "simulated" | "recorded" | "vehicle" | "unknown";
 
 export type GearValue = "P" | "R" | "N" | "1" | "2" | "3" | "4" | "5" | "6";
 
 export type ShiftHint = "up" | "down" | "none";
 
+export type IgnitionStatus = "off" | "accessory" | "on" | "crank";
+
+export type HeadlightStatus = "off" | "sidelights" | "dipped" | "auto" | "mainBeam";
+
+export type CruiseControlStatus = "off" | "standby" | "active" | "limiter";
+
+export type AutoStartStopStatus = "off" | "ready" | "active" | "inhibited";
+
+export type MessageSeverity = "info" | "warning" | "critical";
+
 export type ClusterTheme = "normal" | "sport" | "eco" | "night";
 
-export type TelemetrySource = "simulator" | "websocket" | "ws-loopback";
+export type TelemetrySource = "simulator" | "recorded" | "websocket" | "ws-loopback";
 
 export type ConnectionState = "connected" | "connecting" | "disconnected" | "error";
 
@@ -16,7 +26,7 @@ export type DriveScenario = "idle" | "city" | "motorway" | "spirited" | "coldSta
 
 export type TripMode = "tripA" | "tripB" | "fuelEconomy" | "odometer";
 
-export type SignalKey =
+export type NumericSignalKey =
   | "speedMph"
   | "rpm"
   | "boostPsi"
@@ -24,7 +34,20 @@ export type SignalKey =
   | "fuelLevelPct"
   | "rangeMiles"
   | "outsideTempC"
-  | "gear";
+  | "intakeMapKpa"
+  | "barometricPressureKpa"
+  | "engineLoadPct"
+  | "throttlePositionPct"
+  | "controlModuleVoltageV";
+
+export type EnumSignalKey =
+  | "gear"
+  | "ignitionStatus"
+  | "headlightStatus"
+  | "cruiseControlStatus"
+  | "autoStartStopStatus";
+
+export type SignalKey = NumericSignalKey | EnumSignalKey;
 
 export interface SignalValue<T> {
   value: T | null;
@@ -49,6 +72,30 @@ export interface WarningLightsState {
   lowFuel: boolean | null;
   turnLeft: boolean | null;
   turnRight: boolean | null;
+  airbag: boolean | null;
+  brakeSystem: boolean | null;
+  powerSteering: boolean | null;
+  powertrainMalfunction: boolean | null;
+  frontFog: boolean | null;
+  rearFog: boolean | null;
+}
+
+export interface DoorStatusState {
+  driver: boolean | null;
+  passenger: boolean | null;
+  rearLeft: boolean | null;
+  rearRight: boolean | null;
+  boot: boolean | null;
+}
+
+export interface VehicleWarningMessage {
+  id: string;
+  code: string;
+  severity: MessageSeverity;
+  title: string;
+  detail: string | null;
+  active: boolean;
+  timestamp: number;
 }
 
 export interface TripComputerData {
@@ -66,6 +113,8 @@ export interface RawTelemetryFrame {
   signalValidity?: unknown;
   warningTimestamps?: unknown;
   warningValidity?: unknown;
+  doorTimestamps?: unknown;
+  doorValidity?: unknown;
   tripTimestamps?: unknown;
   tripValidity?: unknown;
   timestamp?: unknown;
@@ -81,8 +130,19 @@ export interface RawTelemetryFrame {
   outsideTempC?: unknown;
   gear?: unknown;
   shiftHint?: unknown;
+  ignitionStatus?: unknown;
+  intakeMapKpa?: unknown;
+  barometricPressureKpa?: unknown;
+  engineLoadPct?: unknown;
+  throttlePositionPct?: unknown;
+  controlModuleVoltageV?: unknown;
+  headlightStatus?: unknown;
+  cruiseControlStatus?: unknown;
+  autoStartStopStatus?: unknown;
   warnings?: unknown;
+  doors?: unknown;
   trip?: unknown;
+  messages?: unknown;
 }
 
 export type TelemetryHealth = "healthy" | "degraded" | "fault" | "disconnected";
@@ -97,9 +157,22 @@ export interface ProcessedTelemetry {
   outsideTempC: SignalValue<number>;
   gear: SignalValue<GearValue>;
   shiftHint: ShiftHint;
+  ignitionStatus: SignalValue<IgnitionStatus>;
+  intakeMapKpa: SignalValue<number>;
+  barometricPressureKpa: SignalValue<number>;
+  engineLoadPct: SignalValue<number>;
+  throttlePositionPct: SignalValue<number>;
+  controlModuleVoltageV: SignalValue<number>;
+  headlightStatus: SignalValue<HeadlightStatus>;
+  cruiseControlStatus: SignalValue<CruiseControlStatus>;
+  autoStartStopStatus: SignalValue<AutoStartStopStatus>;
   warnings: WarningLightsState;
   warningSignals: Record<keyof WarningLightsState, SignalValue<boolean>>;
+  doors: DoorStatusState;
+  doorSignals: Record<keyof DoorStatusState, SignalValue<boolean>>;
   tripSignals: Record<keyof TripComputerData, SignalValue<number>>;
+  messages: VehicleWarningMessage[];
+  messagesSignal: SignalValue<number>;
   lastSequence: number | null;
   rejectedFrameCount: number;
   rejectionReason: string | null;
@@ -127,6 +200,15 @@ export interface ManualOverrides {
   rangeMiles?: number;
   outsideTempC?: number;
   gear?: GearValue;
+  ignitionStatus?: IgnitionStatus;
+  intakeMapKpa?: number;
+  barometricPressureKpa?: number;
+  engineLoadPct?: number;
+  throttlePositionPct?: number;
+  controlModuleVoltageV?: number;
+  headlightStatus?: HeadlightStatus;
+  cruiseControlStatus?: CruiseControlStatus;
+  autoStartStopStatus?: AutoStartStopStatus;
 }
 
 export type FaultInjections = Partial<Record<SignalKey, FaultInjectionMode>>;
@@ -145,8 +227,22 @@ export const DEFAULT_WARNINGS: WarningLightsState = {
   lowFuel: false,
   turnLeft: false,
   turnRight: false,
+  airbag: false,
+  brakeSystem: false,
+  powerSteering: false,
+  powertrainMalfunction: false,
+  frontFog: false,
+  rearFog: false,
+};
+export const DEFAULT_DOORS: DoorStatusState = {
+  driver: false,
+  passenger: false,
+  rearLeft: false,
+  rearRight: false,
+  boot: false,
 };
 export const WARNING_KEYS = Object.keys(DEFAULT_WARNINGS) as (keyof WarningLightsState)[];
+export const DOOR_KEYS = Object.keys(DEFAULT_DOORS) as (keyof DoorStatusState)[];
 export const TRIP_KEYS: (keyof TripComputerData)[] = [
   "odometerMiles",
   "tripAMiles",

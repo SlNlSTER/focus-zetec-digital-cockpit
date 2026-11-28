@@ -1,12 +1,19 @@
 import {
+  DEFAULT_DOORS,
   DEFAULT_WARNINGS,
+  type AutoStartStopStatus,
+  type CruiseControlStatus,
+  type DoorStatusState,
   type DriveScenario,
   type FaultInjections,
   type GearValue,
+  type HeadlightStatus,
+  type IgnitionStatus,
   type ManualOverrides,
   type RawTelemetryFrame,
   type ShiftHint,
   type SignalKey,
+  type VehicleWarningMessage,
   type WarningLightsState,
 } from "./types";
 
@@ -35,6 +42,7 @@ export class EcoBoostSimulator {
   private coolantTempC = 88;
   private fuelLevelPct = 74;
   private outsideTempC = 14.5;
+  private barometricPressureKpa = 101.3;
   private gearNum = 1;
   private odometerMiles = 48214.6;
   private tripAMiles = 18.4;
@@ -45,6 +53,8 @@ export class EcoBoostSimulator {
   private overrides: ManualOverrides = {};
   private faultInjections: FaultInjections = {};
   private warningOverrides: Partial<WarningLightsState> = {};
+  private doorOverrides: Partial<DoorStatusState> = {};
+  private messageOverrides: VehicleWarningMessage[] | null = null;
   private feedFrozen = false;
   private frozenAtMs = 0;
   private lastFrozenFrame: RawTelemetryFrame | null = null;
@@ -86,6 +96,14 @@ export class EcoBoostSimulator {
 
   setWarningOverrides(next: Partial<WarningLightsState>) {
     this.warningOverrides = { ...next };
+  }
+
+  setDoorOverrides(next: Partial<DoorStatusState>) {
+    this.doorOverrides = { ...next };
+  }
+
+  setMessageOverrides(next: VehicleWarningMessage[] | null) {
+    this.messageOverrides = next ? next.map((m) => ({ ...m })) : null;
   }
 
   setFeedFrozen(frozen: boolean, now: number) {
@@ -194,6 +212,26 @@ export class EcoBoostSimulator {
     const effectiveOutsideTemp = this.overrides.outsideTempC ?? this.outsideTempC;
     const effectiveGear: GearValue =
       this.overrides.gear ?? (this.gearNum === 0 ? "N" : (String(this.gearNum) as GearValue));
+    const effectiveBaro = this.overrides.barometricPressureKpa ?? this.barometricPressureKpa;
+    const effectiveMap =
+      this.overrides.intakeMapKpa ??
+      Math.max(15, Math.min(260, effectiveBaro + effectiveBoost * 6.89476));
+    const effectiveEngineLoad =
+      this.overrides.engineLoadPct ??
+      Math.max(12, Math.min(100, 18 + Math.max(0, (effectiveMap - 35) / 185) * 82));
+    const effectiveThrottle =
+      this.overrides.throttlePositionPct ??
+      Math.max(3.5, Math.min(100, effectiveSpeed > 0.5 ? 4 + Math.max(0, loadFactor) * 86 : 4.2));
+    const effectiveVoltage =
+      this.overrides.controlModuleVoltageV ?? 14.2 + Math.sin(this.elapsedSec * 0.7) * 0.12;
+    const effectiveIgnition: IgnitionStatus = this.overrides.ignitionStatus ?? "on";
+    const effectiveHeadlights: HeadlightStatus =
+      this.overrides.headlightStatus ?? (this.scenario === "idle" ? "sidelights" : "auto");
+    const effectiveCruise: CruiseControlStatus =
+      this.overrides.cruiseControlStatus ??
+      (this.scenario === "motorway" && effectiveSpeed > 55 ? "active" : "standby");
+    const effectiveStartStop: AutoStartStopStatus =
+      this.overrides.autoStartStopStatus ?? (effectiveCoolant < 65 ? "inhibited" : "ready");
 
     const rangeMiles =
       this.overrides.rangeMiles ??
@@ -225,6 +263,48 @@ export class EcoBoostSimulator {
       turnRight: simTurnRight,
       ...this.warningOverrides,
     };
+    const doors: DoorStatusState = {
+      ...DEFAULT_DOORS,
+      ...this.doorOverrides,
+    };
+    const derivedMessages: VehicleWarningMessage[] = [];
+    if (warnings.lowFuel) {
+      derivedMessages.push({
+        id: "low-fuel",
+        code: "IPC-FUEL-LOW",
+        severity: "warning",
+        title: "Low Fuel Level",
+        detail: `Estimated range ${rangeMiles} miles remaining.`,
+        active: true,
+        timestamp: now,
+      });
+    }
+    if (warnings.coolantTemp) {
+      derivedMessages.push({
+        id: "coolant-overtemp",
+        code: "IPC-ENG-TEMP",
+        severity: "critical",
+        title: "Engine Coolant Overtemperature",
+        detail: "Stop safely and allow engine to cool.",
+        active: true,
+        timestamp: now,
+      });
+    }
+    if (Object.values(doors).some((open) => open === true)) {
+      derivedMessages.push({
+        id: "door-ajar",
+        code: "IPC-DOOR-OPEN",
+        severity: "warning",
+        title: doors.boot ? "Boot Lid Open" : "Door Ajar",
+        detail: "Check vehicle doors and tailgate.",
+        active: true,
+        timestamp: now,
+      });
+    }
+    const messages =
+      this.messageOverrides !== null
+        ? this.messageOverrides.map((m) => ({ ...m, timestamp: Math.min(m.timestamp, now) }))
+        : derivedMessages;
 
     const frame: RawTelemetryFrame = {
       timestamp: now,
@@ -246,7 +326,18 @@ export class EcoBoostSimulator {
       outsideTempC: this.applyFault("outsideTempC", Number(effectiveOutsideTemp.toFixed(1))),
       gear: this.applyFault("gear", effectiveGear),
       shiftHint,
+      ignitionStatus: this.applyFault("ignitionStatus", effectiveIgnition),
+      intakeMapKpa: this.applyFault("intakeMapKpa", Number(effectiveMap.toFixed(1))),
+      barometricPressureKpa: this.applyFault("barometricPressureKpa", Number(effectiveBaro.toFixed(1))),
+      engineLoadPct: this.applyFault("engineLoadPct", Number(effectiveEngineLoad.toFixed(1))),
+      throttlePositionPct: this.applyFault("throttlePositionPct", Number(effectiveThrottle.toFixed(1))),
+      controlModuleVoltageV: this.applyFault("controlModuleVoltageV", Number(effectiveVoltage.toFixed(2))),
+      headlightStatus: this.applyFault("headlightStatus", effectiveHeadlights),
+      cruiseControlStatus: this.applyFault("cruiseControlStatus", effectiveCruise),
+      autoStartStopStatus: this.applyFault("autoStartStopStatus", effectiveStartStop),
       warnings,
+      doors,
+      messages,
       trip: {
         odometerMiles: Number(this.odometerMiles.toFixed(1)),
         tripAMiles: Number(this.tripAMiles.toFixed(1)),
@@ -269,7 +360,15 @@ export class EcoBoostSimulator {
     if (!mode || mode === "none" || mode === "stale") return value;
     if (mode === "missing") return undefined;
     if (mode === "invalid") {
-      if (key === "gear") return "X9";
+      if (
+        key === "gear" ||
+        key === "ignitionStatus" ||
+        key === "headlightStatus" ||
+        key === "cruiseControlStatus" ||
+        key === "autoStartStopStatus"
+      ) {
+        return "INVALID_ENUM";
+      }
       return Number.NaN;
     }
     return value;

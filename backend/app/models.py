@@ -3,13 +3,57 @@ from __future__ import annotations
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
-DataOrigin = Literal["simulated", "vehicle"]
+DataOrigin = Literal["simulated", "recorded", "vehicle"]
 GearValue = Literal["P", "R", "N", "1", "2", "3", "4", "5", "6"]
 ShiftHint = Literal["up", "down", "none"]
+IgnitionStatus = Literal["off", "accessory", "on", "crank"]
+HeadlightStatus = Literal["off", "sidelights", "dipped", "auto", "mainBeam"]
+CruiseControlStatus = Literal["off", "standby", "active", "limiter"]
+AutoStartStopStatus = Literal["off", "ready", "active", "inhibited"]
+MessageSeverity = Literal["info", "warning", "critical"]
 DriveScenario = Literal["idle", "city", "motorway", "spirited", "coldStart"]
 Validity = Literal["valid", "invalid", "missing"]
-SignalKey = Literal["speedMph", "rpm", "boostPsi", "coolantTempC", "fuelLevelPct", "rangeMiles", "outsideTempC", "gear"]
-WarningKey = Literal["checkEngine", "oilPressure", "battery", "abs", "tractionControl", "tpms", "seatbelt", "parkingBrake", "highBeam", "coolantTemp", "lowFuel", "turnLeft", "turnRight"]
+SignalKey = Literal[
+    "speedMph",
+    "rpm",
+    "boostPsi",
+    "coolantTempC",
+    "fuelLevelPct",
+    "rangeMiles",
+    "outsideTempC",
+    "gear",
+    "ignitionStatus",
+    "intakeMapKpa",
+    "barometricPressureKpa",
+    "engineLoadPct",
+    "throttlePositionPct",
+    "controlModuleVoltageV",
+    "headlightStatus",
+    "cruiseControlStatus",
+    "autoStartStopStatus",
+]
+WarningKey = Literal[
+    "checkEngine",
+    "oilPressure",
+    "battery",
+    "abs",
+    "tractionControl",
+    "tpms",
+    "seatbelt",
+    "parkingBrake",
+    "highBeam",
+    "coolantTemp",
+    "lowFuel",
+    "turnLeft",
+    "turnRight",
+    "airbag",
+    "brakeSystem",
+    "powerSteering",
+    "powertrainMalfunction",
+    "frontFog",
+    "rearFog",
+]
+DoorKey = Literal["driver", "passenger", "rearLeft", "rearRight", "boot"]
 TripKey = Literal["odometerMiles", "tripAMiles", "tripBMiles", "avgMpg", "instantMpg", "avgSpeedMph", "driveTimeSec"]
 
 class StrictModel(BaseModel):
@@ -29,6 +73,28 @@ class WarningLights(StrictModel):
     lowFuel: StrictBool | None = None
     turnLeft: StrictBool | None = None
     turnRight: StrictBool | None = None
+    airbag: StrictBool | None = None
+    brakeSystem: StrictBool | None = None
+    powerSteering: StrictBool | None = None
+    powertrainMalfunction: StrictBool | None = None
+    frontFog: StrictBool | None = None
+    rearFog: StrictBool | None = None
+
+class DoorStatus(StrictModel):
+    driver: StrictBool | None = None
+    passenger: StrictBool | None = None
+    rearLeft: StrictBool | None = None
+    rearRight: StrictBool | None = None
+    boot: StrictBool | None = None
+
+class VehicleWarningMessage(StrictModel):
+    id: str = Field(..., min_length=1, max_length=64, pattern=r"\S")
+    code: str = Field(..., min_length=1, max_length=32, pattern=r"\S")
+    severity: MessageSeverity
+    title: str = Field(..., min_length=1, max_length=120, pattern=r"\S")
+    detail: str | None = Field(default=None, max_length=240)
+    active: StrictBool = True
+    timestamp: int = Field(..., gt=0, le=9007199254740991)
 
 class TripComputer(StrictModel):
     odometerMiles: float | None = Field(default=None, ge=0, le=9999999)
@@ -53,12 +119,25 @@ class TelemetryFrame(StrictModel):
     outsideTempC: float | None = Field(default=None, ge=-40, le=65)
     gear: GearValue | None = None
     shiftHint: ShiftHint | None = None
+    ignitionStatus: IgnitionStatus | None = None
+    intakeMapKpa: float | None = Field(default=None, ge=10, le=300)
+    barometricPressureKpa: float | None = Field(default=None, ge=50, le=120)
+    engineLoadPct: float | None = Field(default=None, ge=0, le=100)
+    throttlePositionPct: float | None = Field(default=None, ge=0, le=100)
+    controlModuleVoltageV: float | None = Field(default=None, ge=6, le=18)
+    headlightStatus: HeadlightStatus | None = None
+    cruiseControlStatus: CruiseControlStatus | None = None
+    autoStartStopStatus: AutoStartStopStatus | None = None
     warnings: WarningLights | None = None
+    doors: DoorStatus | None = None
     trip: TripComputer | None = None
+    messages: list[VehicleWarningMessage] | None = None
     signalTimestamps: dict[SignalKey, int] = Field(default_factory=dict)
     signalValidity: dict[SignalKey, Validity] = Field(default_factory=dict)
     warningTimestamps: dict[WarningKey, int] = Field(default_factory=dict)
     warningValidity: dict[WarningKey, Validity] = Field(default_factory=dict)
+    doorTimestamps: dict[DoorKey, int] = Field(default_factory=dict)
+    doorValidity: dict[DoorKey, Validity] = Field(default_factory=dict)
     tripTimestamps: dict[TripKey, int] = Field(default_factory=dict)
     tripValidity: dict[TripKey, Validity] = Field(default_factory=dict)
 
@@ -67,6 +146,7 @@ class TelemetryFrame(StrictModel):
         groups = [
             (list(SignalKey.__args__), self, self.signalTimestamps, self.signalValidity),
             (list(WarningLights.model_fields), self.warnings, self.warningTimestamps, self.warningValidity),
+            (list(DoorStatus.model_fields), self.doors, self.doorTimestamps, self.doorValidity),
             (list(TripComputer.model_fields), self.trip, self.tripTimestamps, self.tripValidity),
         ]
         for keys, values, timestamps, validity in groups:
@@ -79,6 +159,10 @@ class TelemetryFrame(StrictModel):
                 state = validity.setdefault(key, "missing" if value is None else "valid")
                 if state == "valid" and value is None:
                     raise ValueError("Unavailable samples cannot be marked valid")
+        if self.messages is not None:
+            for msg in self.messages:
+                if msg.timestamp > self.timestamp:
+                    raise ValueError("Warning message timestamp cannot be later than the frame")
         return self
 
 class HealthResponse(StrictModel):

@@ -74,7 +74,7 @@ export const WarningLightBar = memo(function WarningLightBar({
       </Telltale>
 
       {/* Center Factory Warning Strip */}
-      <div className="flex items-center gap-5">
+      <div className="flex items-center gap-3">
         {/* Check Engine / MIL */}
         <Telltale active={on("checkEngine")} tone="amber" label="Check Engine (MIL)">
           <svg viewBox="0 0 28 24" className="w-7 h-6 fill-none stroke-current" strokeWidth="2">
@@ -181,6 +181,56 @@ export const WarningLightBar = memo(function WarningLightBar({
           <svg viewBox="0 0 28 24" className="w-7 h-6 fill-none stroke-current" strokeWidth="2">
             <path d="M13 6h4a6 6 0 0 1 0 12h-4V6z" />
             <path d="M4 8h6M4 12h6M4 16h6" strokeLinecap="round" />
+          </svg>
+        </Telltale>
+
+        {/* Front Fog */}
+        <Telltale active={on("frontFog")} tone="green" label="Front Fog Lamps">
+          <svg viewBox="0 0 28 24" className="w-7 h-6 fill-none stroke-current" strokeWidth="1.9">
+            <path d="M14 6h3a6 6 0 0 1 0 12h-3V6z" />
+            <path d="M5 9l5 2M5 13l5 2M5 17l5 2M8 7c-1 2 1 3 0 5s1 3 0 5" strokeLinecap="round" />
+          </svg>
+        </Telltale>
+
+        {/* Rear Fog */}
+        <Telltale active={on("rearFog")} tone="amber" label="Rear Fog Lamp">
+          <svg viewBox="0 0 28 24" className="w-7 h-6 fill-none stroke-current" strokeWidth="1.9">
+            <path d="M14 6h-3a6 6 0 0 0 0 12h3V6z" />
+            <path d="M17 9h6M17 12h6M17 15h6M20 7c-1 2 1 3 0 5s1 3 0 5" strokeLinecap="round" />
+          </svg>
+        </Telltale>
+
+        {/* Airbag / SRS */}
+        <Telltale active={on("airbag")} tone="red" label="Airbag / SRS Fault">
+          <svg viewBox="0 0 28 24" className="w-7 h-6 fill-none stroke-current" strokeWidth="1.9">
+            <circle cx="17" cy="6" r="2.2" />
+            <circle cx="10" cy="11" r="3.4" />
+            <path d="M17 10l-2 6h5M15 16l-3 4" strokeLinecap="round" />
+          </svg>
+        </Telltale>
+
+        {/* Brake System */}
+        <Telltale active={on("brakeSystem")} tone="red" label="Brake System Fault">
+          <svg viewBox="0 0 32 24" className="w-8 h-6 fill-none stroke-current" strokeWidth="1.8">
+            <circle cx="16" cy="12" r="8" />
+            <path d="M5 7a11 11 0 0 0 0 10M27 7a11 11 0 0 1 0 10" />
+            <path d="M16 8v5M16 15.5v.8" strokeLinecap="round" strokeWidth="2.2" />
+          </svg>
+        </Telltale>
+
+        {/* Power Steering */}
+        <Telltale active={on("powerSteering")} tone="amber" label="Power Steering Fault">
+          <svg viewBox="0 0 28 24" className="w-7 h-6 fill-none stroke-current" strokeWidth="1.9">
+            <circle cx="12" cy="12" r="7" />
+            <circle cx="12" cy="12" r="1.8" />
+            <path d="M5.5 11h13M12 13.8V19M23 7v6M23 15.8v.8" strokeLinecap="round" />
+          </svg>
+        </Telltale>
+
+        {/* Powertrain Malfunction (Wrench) */}
+        <Telltale active={on("powertrainMalfunction")} tone="amber" label="Powertrain Malfunction">
+          <svg viewBox="0 0 28 24" className="w-7 h-6 fill-none stroke-current" strokeWidth="1.9">
+            <path d="M19 6a4 4 0 0 0-5.2 5.2L7 18l2 2 6.8-6.8A4 4 0 0 0 21 8l-2.5 2.5-2-2L19 6z" />
           </svg>
         </Telltale>
       </div>

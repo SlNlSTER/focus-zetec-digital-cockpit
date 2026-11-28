@@ -7,12 +7,20 @@ import time
 from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from app.models import DriveScenario, HealthResponse
-from app.providers import SimulatedEcoBoostProvider, TelemetryProvider
+from pathlib import Path
+from app.providers import RecordedTelemetryProvider, SimulatedEcoBoostProvider, TelemetryProvider
 
 logger = logging.getLogger("telemetry")
 DEFAULT_ORIGINS = [f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in (8080, 5173, 4173)]
+RECORDINGS_DIR = Path(__file__).resolve().parents[2] / "recordings"
 
-def create_provider(scenario: DriveScenario = "city") -> TelemetryProvider:
+def create_provider(scenario: DriveScenario = "city", recording: str | None = None) -> TelemetryProvider:
+    if recording:
+        safe_name = Path(recording).name
+        candidate = RECORDINGS_DIR / safe_name
+        if not candidate.is_file():
+            raise ValueError(f"Recording not found: {safe_name}")
+        return RecordedTelemetryProvider.from_file(candidate)
     return SimulatedEcoBoostProvider(scenario=scenario)
 
 def create_app(*, allowed_origins: list[str] | None = None, max_connections: int = 4) -> FastAPI:
@@ -30,7 +38,8 @@ def create_app(*, allowed_origins: list[str] | None = None, max_connections: int
 
     @app.websocket("/ws/telemetry")
     async def telemetry_websocket(websocket: WebSocket, scenario: DriveScenario = Query(default="city"),
-                                  hz: int = Query(default=30, ge=1, le=60)) -> None:
+                                  hz: int = Query(default=30, ge=1, le=60),
+                                  recording: str | None = Query(default=None)) -> None:
         # CORS middleware does not secure WebSockets. Deny missing/null/foreign origins.
         if websocket.headers.get("origin") not in origins:
             await websocket.close(code=1008, reason="Origin not allowed")
@@ -44,7 +53,7 @@ def create_app(*, allowed_origins: list[str] | None = None, max_connections: int
         sender: asyncio.Task | None = None
         try:
             await websocket.accept()
-            provider = create_provider(scenario)
+            provider = create_provider(scenario, recording) if recording else create_provider(scenario)
 
             async def receive_only_disconnects() -> None:
                 while True:

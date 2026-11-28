@@ -1,12 +1,18 @@
 import { memo, useEffect, useState } from "react";
 import type {
+  AutoStartStopStatus,
   ClusterTheme,
+  CruiseControlStatus,
   DataOrigin,
+  DoorStatusState,
   GearValue,
+  HeadlightStatus,
+  IgnitionStatus,
   ShiftHint,
   SignalValue,
   TripComputerData,
   TripMode,
+  VehicleWarningMessage,
 } from "@/telemetry/types";
 
 interface CenterMfdProps {
@@ -14,6 +20,12 @@ interface CenterMfdProps {
   gear: SignalValue<GearValue>;
   shiftHint: ShiftHint;
   outsideTempC: SignalValue<number>;
+  ignitionStatus: SignalValue<IgnitionStatus>;
+  headlightStatus: SignalValue<HeadlightStatus>;
+  cruiseControlStatus: SignalValue<CruiseControlStatus>;
+  autoStartStopStatus: SignalValue<AutoStartStopStatus>;
+  doors: DoorStatusState;
+  messages: VehicleWarningMessage[];
   trip: TripComputerData;
   tripMode: TripMode;
   onCycleTripMode: () => void;
@@ -47,6 +59,12 @@ export const CenterMfd = memo(function CenterMfd({
   gear,
   shiftHint,
   outsideTempC,
+  ignitionStatus,
+  headlightStatus,
+  cruiseControlStatus,
+  autoStartStopStatus,
+  doors,
+  messages,
   trip,
   tripMode,
   onCycleTripMode,
@@ -72,6 +90,18 @@ export const CenterMfd = memo(function CenterMfd({
   const gearValid = !isSweeping && gear.status === "valid" && gear.value !== null;
   const tempValid = outsideTempC.status === "valid" && outsideTempC.value !== null;
   const frostWarning = tempValid && (outsideTempC.value ?? 10) <= 4;
+  const openDoors = Object.entries(doors)
+    .filter(([, open]) => open === true)
+    .map(([k]) => k);
+  const topMessage = messages.find((m) => m.active) ?? null;
+  const originLabel =
+    dataOrigin === "simulated"
+      ? "SIMULATED"
+      : dataOrigin === "recorded"
+        ? "RECORDED"
+        : dataOrigin === "vehicle"
+          ? "VEHICLE"
+          : "UNKNOWN";
 
   return (
     <div className="flex flex-col justify-between w-[620px] h-[540px] px-7 py-5 rounded-2xl cluster-bezel-panel select-none">
@@ -106,12 +136,7 @@ export const CenterMfd = memo(function CenterMfd({
           className="text-[11px] font-semibold tracking-[0.26em] uppercase"
           style={{ color: "var(--cluster-accent)" }}
         >
-          FOCUS · {theme} ·{" "}
-          {dataOrigin === "simulated"
-            ? "SIMULATED"
-            : dataOrigin === "vehicle"
-              ? "VEHICLE"
-              : "UNKNOWN"}
+          FOCUS · {theme} · {originLabel}
         </span>
 
         <span className="cluster-mono text-[20px] font-semibold text-cluster-fg">{clockText}</span>
@@ -196,6 +221,77 @@ export const CenterMfd = memo(function CenterMfd({
             )}
           </div>
         </div>
+
+        {/* Compact Focus Mk3.5 Status Micro-Strip (Cruise, Start-Stop, Lights, Doors, Ignition) */}
+        <div className="mt-3 flex items-center justify-center gap-3 cluster-mono text-[10px] font-semibold tracking-[0.14em] uppercase">
+          {ignitionStatus.value && ignitionStatus.value !== "on" && (
+            <span style={{ color: "var(--cluster-warn)" }}>IGN {ignitionStatus.value}</span>
+          )}
+          {headlightStatus.value && headlightStatus.value !== "off" && (
+            <span className="text-cluster-muted">LIGHTS {headlightStatus.value}</span>
+          )}
+          {cruiseControlStatus.value && cruiseControlStatus.value !== "off" && (
+            <span
+              style={{
+                color:
+                  cruiseControlStatus.value === "active"
+                    ? "var(--cluster-ok)"
+                    : "var(--cluster-muted)",
+              }}
+            >
+              {cruiseControlStatus.value === "limiter" ? "LIM" : `CRUISE ${cruiseControlStatus.value}`}
+            </span>
+          )}
+          {autoStartStopStatus.value && autoStartStopStatus.value !== "off" && (
+            <span
+              style={{
+                color:
+                  autoStartStopStatus.value === "active"
+                    ? "var(--cluster-ok)"
+                    : autoStartStopStatus.value === "inhibited"
+                      ? "var(--cluster-warn)"
+                      : "var(--cluster-muted)",
+              }}
+            >
+              A/S {autoStartStopStatus.value}
+            </span>
+          )}
+          {openDoors.length > 0 && (
+            <span style={{ color: "var(--cluster-warn)" }}>
+              OPEN: {openDoors.join(", ")}
+            </span>
+          )}
+        </div>
+
+        {/* Structured Vehicle Warning Message Banner (only when an active message is present) */}
+        {topMessage && (
+          <div
+            role="alert"
+            className="mt-2.5 w-full px-3 py-1.5 rounded-md border text-center"
+            style={{
+              borderColor:
+                topMessage.severity === "critical"
+                  ? "var(--cluster-danger)"
+                  : topMessage.severity === "warning"
+                    ? "var(--cluster-warn)"
+                    : "var(--cluster-accent)",
+              color:
+                topMessage.severity === "critical"
+                  ? "var(--cluster-danger)"
+                  : topMessage.severity === "warning"
+                    ? "var(--cluster-warn)"
+                    : "var(--cluster-fg)",
+            }}
+          >
+            <div className="text-[12px] font-bold tracking-wide uppercase">
+              {topMessage.title}
+              {messages.length > 1 ? ` (+${messages.length - 1})` : ""}
+            </div>
+            {topMessage.detail && (
+              <div className="text-[10px] text-cluster-muted truncate">{topMessage.detail}</div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Trip Computer Footer Band (click or press T to cycle) */}

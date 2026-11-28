@@ -9,7 +9,8 @@ from pydantic import ValidationError
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT))
 from app.main import app, create_app
-from app.models import TelemetryFrame, WarningLights, TripComputer
+from app.models import DoorStatus, TelemetryFrame, TripComputer, VehicleWarningMessage, WarningLights
+from app.providers.recorded import RecordedTelemetryProvider, SignalMappingConfig, SignalMappingRule
 from app.providers.simulated import SimulatedEcoBoostProvider
 from run import DEFAULT_HOST, DEFAULT_PORT
 
@@ -147,3 +148,70 @@ def test_provider_invalid_order_closes_stream(monkeypatch, kind):
             assert ws.receive_json()["sequence"] == 1
             with pytest.raises(WebSocketDisconnect) as error: ws.receive_json()
             assert error.value.code == 1011
+
+def test_expanded_schema_fields_and_messages():
+    frame = TelemetryFrame(
+        **base(
+            ignitionStatus="on",
+            intakeMapKpa=142.5,
+            barometricPressureKpa=101.3,
+            engineLoadPct=62.0,
+            throttlePositionPct=38.5,
+            controlModuleVoltageV=14.25,
+            headlightStatus="dipped",
+            cruiseControlStatus="active",
+            autoStartStopStatus="ready",
+            warnings=WarningLights(airbag=True, brakeSystem=False, powerSteering=True, powertrainMalfunction=True, frontFog=True, rearFog=False),
+            doors=DoorStatus(driver=True, passenger=False, rearLeft=False, rearRight=False, boot=None),
+            messages=[
+                VehicleWarningMessage(id="m1", code="IPC-DOOR", severity="warning", title="Driver Door Open", detail="Close door", active=True, timestamp=1700000000000)
+            ],
+        )
+    )
+    assert frame.ignitionStatus == "on"
+    assert frame.intakeMapKpa == 142.5
+    assert frame.doors is not None and frame.doors.driver is True and frame.doors.boot is None
+    assert frame.doorValidity["boot"] == "missing"
+    assert frame.warnings is not None and frame.warnings.airbag is True
+    assert frame.messages is not None and len(frame.messages) == 1
+
+def test_recorded_provider_csv_mapping_and_origin_enforcement():
+    csv_text = (
+        "t_sec,speed_kmh,map_bar,coolant_f,coolant_ts,ecu_mv,fog_f,boot\n"
+        "2.0,100.0,1.40,194.0,1.0,14200,true,NA\n"
+    )
+    cfg = SignalMappingConfig(
+        source_id="bench-csv",
+        timestamp_column="t_sec",
+        timestamp_format="relative_sec",
+        rules=(
+            SignalMappingRule("speedMph", "speed_kmh", "kmh"),
+            SignalMappingRule("intakeMapKpa", "map_bar", "bar_to_kpa"),
+            SignalMappingRule("coolantTempC", "coolant_f", "f_to_c", timestamp_column="coolant_ts"),
+            SignalMappingRule("controlModuleVoltageV", "ecu_mv", "mv_to_v"),
+            SignalMappingRule("warnings.frontFog", "fog_f", "raw"),
+            SignalMappingRule("doors.boot", "boot", "raw"),
+        ),
+    )
+    provider = RecordedTelemetryProvider.from_csv_text(csv_text, cfg)
+    frame = provider.sample(1 / 30, 1700000005000)
+    assert frame.dataOrigin == "recorded"
+    assert frame.providerId == "recorded:bench-csv"
+    assert frame.speedMph == pytest.approx(62.14, abs=0.05)
+    assert frame.intakeMapKpa == pytest.approx(140.0, abs=0.1)
+    assert frame.coolantTempC == pytest.approx(90.0, abs=0.1)
+    assert frame.controlModuleVoltageV == pytest.approx(14.2, abs=0.01)
+    assert frame.warnings is not None and frame.warnings.frontFog is True
+    assert frame.doors is not None and frame.doors.boot is None
+    assert frame.doorValidity["boot"] == "missing"
+    assert frame.signalTimestamps["coolantTempC"] < frame.timestamp
+
+def test_recorded_json_never_labels_as_vehicle_and_streams_over_ws():
+    with TestClient(create_app()) as client:
+        with client.websocket_connect("/ws/telemetry?recording=focus-fault-degradation.json&hz=60", headers=ORIGIN) as ws:
+            frame = ws.receive_json()
+            assert frame["dataOrigin"] == "recorded"
+            assert frame["providerId"].startswith("recorded:")
+            assert frame["warnings"]["airbag"] is True
+            assert frame["doors"]["boot"] is True
+            assert len(frame["messages"]) >= 1

@@ -1,27 +1,31 @@
 # Focus Mk3.5 Zetec 1.0 EcoBoost — Digital Instrument Cluster
 
-Standalone **1920 × 720** offline bench prototype: React 19, TypeScript, TanStack Start/Vite and SVG gauges, with a separate **Python FastAPI** read-only telemetry server. The instrument layout, themes, and startup animation are preserved.
+Standalone **1920 × 720** offline telemetry development platform inspired by the 2017 Ford Focus Mk3.5 Zetec 1.0 EcoBoost: React 19, TypeScript, TanStack Start/Vite and SVG gauges, with a separate **Python FastAPI** read-only telemetry server. The instrument layout, themes, and startup animation are preserved.
 
-> **Not a road-use instrument cluster.** Every implemented provider is simulated. No direct OBD-II/CAN communication, vehicle actuation, login, database, or cloud service is implemented. External transport does not mean real vehicle data. Simulation is labelled on the dashboard and in the testing console.
+> **Not a road-use instrument cluster.** Every implemented provider is simulated or recorded offline. No direct OBD-II/CAN communication, module programming, vehicle actuation, login, database, or cloud service is implemented. External transport does not mean real vehicle data. Simulated and recorded data are strictly labelled and never presented as live vehicle data.
 
 ## Architecture
 
 ```text
 Browser simulator / JSON loopback ─┐
-                                 ├─> validator ─> telemetry context ─> SVG cluster
-Local FastAPI simulated provider ─┘       │
+Offline recorded CSV / JSON player ├─> validator ─> telemetry context ─> SVG cluster + Inspector
+Local FastAPI simulated/recorded  ─┘       │
          ws://localhost:8765/ws/telemetry  ├─ per-sample timestamp/validity
                                           ├─ frame sequence/order checks
-                                          └─ numeric, warning and trip freshness
+                                          └─ numeric, status, warning, door, trip & message freshness
 ```
 
 - `backend/app/models.py`: strict nullable schemas and measurement metadata.
 - `backend/app/providers/base.py`: read-only provider interface; no command methods.
-- `backend/app/providers/simulated.py`: the only backend provider, explicitly simulated.
+- `backend/app/providers/simulated.py`: deterministic 1.0 EcoBoost bench simulator (`dataOrigin="simulated"`).
+- `backend/app/providers/recorded.py`: CSV/JSON recorded telemetry provider with signal mapping, unit conversion, independent timestamps, and forced `dataOrigin="recorded"`.
 - `backend/app/main.py`: bounded, origin-validated WebSocket transport and `/health`.
 - `src/telemetry/types.ts`, `validator.ts`: browser-safe wire types and pure runtime validation.
+- `src/telemetry/recording-mapper.ts`, `synthetic-recordings.ts`: offline CSV/JSON import, mapping engine, and bundled synthetic recordings.
+- `src/telemetry/signal-catalog.ts`: metadata and diagnostic-source classification for every measurement.
 - `src/telemetry/websocket-client.ts`: bounded retry, connection timeout, silent-stream recovery, and session epochs.
 - `src/telemetry/provider.tsx`: telemetry rendering state and guarded bench controls.
+- `recordings/`: sample offline CSV and JSON recordings for bench testing and backend replay (`?recording=focus-city-commute.json`).
 - `deploy/`: static frontend server, Chromium launcher and systemd restart policies.
 
 ## Local quick start
@@ -42,18 +46,20 @@ In another terminal:
 bun run dev -- --host 127.0.0.1 --port 8080
 ```
 
-Open `http://127.0.0.1:8080/?source=websocket`. `/health` is available at `http://127.0.0.1:8765/health`. The WebSocket endpoint is `ws://localhost:8765/ws/telemetry`; optional parameters are `scenario=idle|city|motorway|spirited|coldStart` and `hz=1..60` (default city, 30 Hz).
+Open `http://127.0.0.1:8080/?source=websocket`. `/health` is available at `http://127.0.0.1:8765/health`. The WebSocket endpoint is `ws://localhost:8765/ws/telemetry`; optional parameters are `scenario=idle|city|motorway|spirited|coldStart`, `recording=<filename>` (from `recordings/`), and `hz=1..60` (default city, 30 Hz).
 
-Without `?source=websocket`, the first visit uses the browser simulator. Later visits retain the last manually selected source and endpoint in the local browser profile. An external connection failure **never changes the source to simulation**. The source query parameter can explicitly select `websocket`, `simulator`, or `ws-loopback`, including when saved preferences differ.
+Without `?source=websocket`, the first visit uses the browser simulator. Later visits retain the last manually selected source and endpoint in the local browser profile. An external connection failure **never changes the source to simulation**. The source query parameter can explicitly select `websocket`, `simulator`, `recorded`, or `ws-loopback`, including when saved preferences differ.
 
 An HTTPS-hosted preview may block insecure local WebSockets or local-network access. Run the dashboard locally over HTTP for offline Pi testing; the Python server is not deployed by publishing the web app.
 
 ## Bench testing and isolation
 
-Press **D**, or open **Bench**, to access the console. Theme selection and connection settings remain available. To change a simulated measurement, choose **Simulator** or **WS Loopback**, then check **Enable bench-testing overrides**.
+Press **D**, or open **Bench**, to access the console with three tabs: **Controls**, **Recordings**, and **Inspector**. Theme selection and connection settings remain available. To change a simulated measurement, choose **Simulator** or **WS Loopback**, then check **Enable bench-testing overrides**.
 
 - Overrides, fault injections, warning overrides, scenario changes, feed freeze, trip resets and custom injected frames are guarded in the provider, not just disabled in the UI.
-- External WebSocket mode cannot enable injection, even when the external provider labels its data simulated.
+- External WebSocket mode and Recorded Playback mode cannot enable simulator injection.
+- **Recordings** tab loads bundled offline synthetic recordings or imported CSV/JSON files, with playback controls (play/pause, restart, loop, 0.5x–2x) and an interactive signal mapping editor (source ID, timestamp column/format, missing-value tokens, per-column unit conversion, and independent timestamp columns).
+- **Inspector** tab lists every available measurement, its current value, unit, origin (`simulated` / `recorded` / `vehicle` / `unknown`), diagnostic classification (`OBD-II` / `FORD` / `CALC`), timestamp, age, and validity status, plus structured vehicle warning messages.
 - Changing sources or disabling bench testing clears overrides, injected faults, warning overrides and feed freeze. Bench testing is never enabled automatically on reload.
 - Warning overrides cycle **AUTO → ON → OFF → UNKNOWN → ON**. UNKNOWN produces null, not false.
 - Feed freeze intentionally stops measurement freshness; the existing stale-data indicators appear without fabricated readings.
@@ -95,21 +101,31 @@ This is a partial/unavailable-data example, not a complete healthy frame. Other 
 - Warnings accept only literal booleans or null at runtime: `true` is active, `false` is confirmed inactive, and missing/null/invalid/stale is **unknown**. Unknown lamps show an amber `?`, never an off-state confirmation. The lamp-check animation temporarily illuminates telltales for visual bench inspection, not fault confirmation.
 - All trip fields are nullable, validated and expire. Non-simulated data has **no odometer or economy defaults**; zero is a valid measurement and unavailable trip values display dashes.
 
-| Measurements | Range | Freshness window |
-| --- | --- | --- |
-| Speed | 0–160 MPH | 1500 ms |
-| RPM | 0–8000 | 1500 ms |
-| Boost | −15–25 PSI | 1500 ms |
-| Gear | P/R/N/1–6 | 1500 ms |
-| All 13 warning lamps | true / false / null | 1500 ms |
-| Coolant | −40–150 °C | 5000 ms |
-| Fuel | 0–100% | 5000 ms |
-| Estimated range | 0–999 mi | 5000 ms |
-| Outside temperature | −40–65 °C | 10000 ms |
-| Odometer, Trip A/B | 0–9,999,999 mi | 10000 ms |
-| Average/instant economy | 0–999 MPG | 10000 ms |
-| Average speed | 0–160 MPH | 10000 ms |
-| Drive time | 0–safe-integer maximum seconds | 10000 ms |
+| Measurement | Range / Values | Freshness window | Diagnostic classification | Reference / Notes |
+| --- | --- | --- | --- | --- |
+| Speed (`speedMph`) | 0–160 MPH | 1500 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x0D` (km/h → mph) |
+| Engine RPM (`rpm`) | 0–8000 RPM | 1500 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x0C` |
+| Intake MAP (`intakeMapKpa`) | 10–300 kPa | 1500 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x0B` |
+| Atmospheric pressure (`barometricPressureKpa`) | 50–120 kPa | 10000 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x33` |
+| Engine load (`engineLoadPct`) | 0–100 % | 1500 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x04` |
+| Throttle position (`throttlePositionPct`) | 0–100 % | 1500 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x11` |
+| Coolant temperature (`coolantTempC`) | −40–150 °C | 5000 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x05` |
+| Fuel tank level (`fuelLevelPct`) | 0–100 % | 5000 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x2F` |
+| Control module voltage (`controlModuleVoltageV`) | 6–18 V | 5000 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x42` |
+| Outside air temperature (`outsideTempC`) | −40–65 °C | 10000 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x46` |
+| Check engine MIL (`warnings.checkEngine`) | true / false / null | 1500 ms | Standard diagnostic (OBD-II) | SAE J1979 PID `0x01` MIL bit |
+| Gear (`gear`) & shift hint (`shiftHint`) | P/R/N/1–6; up/down/none | 1500 ms | Manufacturer-specific (Ford) | HS-CAN PCM/IPC gear state |
+| Ignition status (`ignitionStatus`) | off/accessory/on/crank | 1500 ms | Manufacturer-specific (Ford) | BCM/IPC ignition switch state |
+| Headlight status (`headlightStatus`) | off/sidelights/dipped/auto/mainBeam | 5000 ms | Manufacturer-specific (Ford) | MS-CAN BCM lighting switch |
+| Cruise control (`cruiseControlStatus`) | off/standby/active/limiter | 5000 ms | Manufacturer-specific (Ford) | HS-CAN PCM/IPC cruise state |
+| Auto start-stop (`autoStartStopStatus`) | off/ready/active/inhibited | 5000 ms | Manufacturer-specific (Ford) | PCM start-stop supervisor |
+| Safety & body warnings (18 lamps: oil, battery, coolant, ABS, ESC, TPMS, seatbelt, park brake, low fuel, high beam, front/rear fog, left/right turn, airbag, brake system, power steering, powertrain wrench) | true / false / null | 1500 ms | Manufacturer-specific (Ford) | Ford IPC/BCM/ABS/RCM/PSCM/PCM telltales |
+| Door & boot status (`doors.*`) | true (open) / false / null | 5000 ms | Manufacturer-specific (Ford) | MS-CAN BCM door & tailgate latches |
+| Odometer (`trip.odometerMiles`) | 0–9,999,999 mi | 10000 ms | Manufacturer-specific (Ford) | IPC non-volatile odometer |
+| Structured warning messages (`messages`) | list of `{id, code, severity, title, detail, active, timestamp}` | 5000 ms | Manufacturer-specific (Ford) | IPC driver information message queue |
+| Turbo boost (`boostPsi`) | −15–25 PSI | 1500 ms | Calculated estimate | Derived from `MAP − Barometric` (or Ford extended PID) |
+| Estimated range (`rangeMiles`) | 0–999 mi | 5000 ms | Calculated estimate | Derived from tank capacity, fuel %, and rolling avg MPG |
+| Trip A/B, avg/instant MPG, avg speed, drive time | 0–max | 10000 ms | Calculated estimate | Integrated from speed, fuel flow, and ignition-on time |
 
 A 250 ms external-feed watchdog expires measurements even while disconnected. Overall pipeline health accounts for numeric, gear, warning and trip validity; an active, trustworthy warning is a vehicle telltale, not a broken telemetry pipeline.
 

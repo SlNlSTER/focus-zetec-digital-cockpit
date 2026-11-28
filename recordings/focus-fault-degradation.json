@@ -1,0 +1,81 @@
+{
+  "sourceId": "synthetic-focus-fault-degradation",
+  "description": "Synthetic fault & degradation recording exercising airbag, brake system, power steering, powertrain malfunction warnings, missing sensors, and critical IPC messages.",
+  "frames": [
+    {
+      "timestamp": 1700000200000,
+      "sequence": 1,
+      "dataOrigin": "vehicle",
+      "providerId": "untrusted-log-header",
+      "speedMph": 42.0,
+      "rpm": 2650,
+      "boostPsi": 8.4,
+      "coolantTempC": 96.0,
+      "fuelLevelPct": 11.5,
+      "rangeMiles": 42,
+      "outsideTempC": 2.5,
+      "gear": "4",
+      "shiftHint": "none",
+      "ignitionStatus": "on",
+      "intakeMapKpa": 159.2,
+      "barometricPressureKpa": 100.8,
+      "engineLoadPct": 72.0,
+      "throttlePositionPct": 48.0,
+      "controlModuleVoltageV": 11.6,
+      "headlightStatus": "dipped",
+      "cruiseControlStatus": "off",
+      "autoStartStopStatus": "inhibited",
+      "warnings": {
+        "checkEngine": true, "oilPressure": false, "battery": true, "abs": false,
+        "tractionControl": false, "tpms": true, "seatbelt": false, "parkingBrake": false,
+        "highBeam": false, "coolantTemp": false, "lowFuel": true, "turnLeft": false, "turnRight": false,
+        "airbag": true, "brakeSystem": false, "powerSteering": true, "powertrainMalfunction": true,
+        "frontFog": false, "rearFog": true
+      },
+      "doors": { "driver": false, "passenger": false, "rearLeft": false, "rearRight": false, "boot": true },
+      "trip": { "odometerMiles": 48420.1, "tripAMiles": 14.2, "tripBMiles": 298.4, "avgMpg": 39.5, "instantMpg": 31.2, "avgSpeedMph": 34, "driveTimeSec": 1520 },
+      "messages": [
+        { "id": "pt-malfunction", "code": "IPC-PT-WRENCH", "severity": "critical", "title": "Engine Malfunction — Service Now", "detail": "Reduced powertrain output active. Inspect fault codes.", "active": true, "timestamp": 1700000200000 },
+        { "id": "epas-fault", "code": "IPC-EPAS-01", "severity": "warning", "title": "Steering Assist Malfunction", "detail": "Power steering assistance reduced.", "active": true, "timestamp": 1700000200000 },
+        { "id": "boot-open", "code": "IPC-DOOR-BOOT", "severity": "warning", "title": "Boot Lid Open", "detail": "Check luggage compartment latch.", "active": true, "timestamp": 1700000200000 }
+      ]
+    },
+    {
+      "timestamp": 1700000201000,
+      "sequence": 2,
+      "dataOrigin": "vehicle",
+      "providerId": "untrusted-log-header",
+      "speedMph": 28.0,
+      "rpm": 1900,
+      "boostPsi": null,
+      "coolantTempC": 114.5,
+      "fuelLevelPct": 11.2,
+      "rangeMiles": 40,
+      "outsideTempC": null,
+      "gear": "3",
+      "shiftHint": "none",
+      "ignitionStatus": "on",
+      "intakeMapKpa": null,
+      "barometricPressureKpa": 100.8,
+      "engineLoadPct": 45.0,
+      "throttlePositionPct": 22.0,
+      "controlModuleVoltageV": 11.4,
+      "headlightStatus": "dipped",
+      "cruiseControlStatus": "off",
+      "autoStartStopStatus": "inhibited",
+      "warnings": {
+        "checkEngine": true, "oilPressure": false, "battery": true, "abs": null,
+        "tractionControl": null, "tpms": true, "seatbelt": false, "parkingBrake": false,
+        "highBeam": false, "coolantTemp": true, "lowFuel": true, "turnLeft": false, "turnRight": false,
+        "airbag": true, "brakeSystem": true, "powerSteering": true, "powertrainMalfunction": true,
+        "frontFog": false, "rearFog": true
+      },
+      "doors": { "driver": false, "passenger": false, "rearLeft": false, "rearRight": false, "boot": true },
+      "trip": { "odometerMiles": 48420.2, "tripAMiles": 14.3, "tripBMiles": 298.5, "avgMpg": 39.4, "instantMpg": null, "avgSpeedMph": 33, "driveTimeSec": 1521 },
+      "messages": [
+        { "id": "brake-fault", "code": "IPC-BRK-SYS", "severity": "critical", "title": "Brake System Fault — Stop Safely", "detail": "Check brake fluid level and braking assistance.", "active": true, "timestamp": 1700000201000 },
+        { "id": "coolant-hot", "code": "IPC-ENG-TEMP", "severity": "critical", "title": "High Engine Temperature", "detail": "Coolant exceeded 112 °C threshold.", "active": true, "timestamp": 1700000201000 }
+      ]
+    }
+  ]
+}

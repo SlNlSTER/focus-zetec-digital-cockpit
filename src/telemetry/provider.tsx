@@ -11,21 +11,32 @@ import {
 
 import { EcoBoostSimulator } from "./simulator";
 import {
+  mapRecordedRowToFrame,
+  parseRecordingText,
+  type ParsedRecording,
+  type SignalMappingConfig,
+} from "./recording-mapper";
+import { SYNTHETIC_RECORDINGS } from "./synthetic-recordings";
+import {
   type ClusterTheme,
   type ConnectionState,
+  type DoorStatusState,
   type DriveScenario,
+  type EnumSignalKey,
   type FaultInjections,
   type ManualOverrides,
+  type NumericSignalKey,
   type ProcessedTelemetry,
   type RawTelemetryFrame,
   type SignalKey,
   type TelemetrySource,
+  type VehicleWarningMessage,
   type WarningLightsState,
 } from "./types";
 import {
   createEmptyProcessedTelemetry,
+  ENUM_STALE_MS,
   evaluateStaleness,
-  GEAR_STALE_MS,
   NUMERIC_SIGNAL_SPECS,
   processTelemetryFrame,
   refreshTelemetryStaleness,
@@ -55,10 +66,30 @@ export interface TelemetryContextValue {
   setFaultInjections: (next: FaultInjections) => void;
   warningOverrides: Partial<WarningLightsState>;
   setWarningOverrides: (next: Partial<WarningLightsState>) => void;
+  doorOverrides: Partial<DoorStatusState>;
+  setDoorOverrides: (next: Partial<DoorStatusState>) => void;
+  messageOverrides: VehicleWarningMessage[] | null;
+  setMessageOverrides: (next: VehicleWarningMessage[] | null) => void;
   feedFrozen: boolean;
   setFeedFrozen: (frozen: boolean) => void;
   resetTrip: (which: "tripA" | "tripB") => void;
   injectCustomFrame: (frame: RawTelemetryFrame) => void;
+  recordingName: string;
+  recordingColumns: string[];
+  recordingFrameIndex: number;
+  recordingFrameCount: number;
+  recordingPlaying: boolean;
+  recordingLoop: boolean;
+  recordingRate: number;
+  recordingError: string | null;
+  mappingConfig: SignalMappingConfig;
+  selectSyntheticRecording: (id: string) => void;
+  loadRecordingText: (name: string, text: string, formatHint?: "csv" | "json") => void;
+  updateMappingConfig: (next: SignalMappingConfig) => void;
+  setRecordingPlaying: (playing: boolean) => void;
+  setRecordingLoop: (loop: boolean) => void;
+  setRecordingRate: (rate: number) => void;
+  restartRecording: () => void;
 }
 
 const TelemetryContext = createContext<TelemetryContextValue | null>(null);
@@ -77,7 +108,24 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
   const [overrides, setOverridesState] = useState<ManualOverrides>({});
   const [faultInjections, setFaultInjectionsState] = useState<FaultInjections>({});
   const [warningOverrides, setWarningOverridesState] = useState<Partial<WarningLightsState>>({});
+  const [doorOverrides, setDoorOverridesState] = useState<Partial<DoorStatusState>>({});
+  const [messageOverrides, setMessageOverridesState] = useState<VehicleWarningMessage[] | null>(null);
   const [feedFrozen, setFeedFrozenState] = useState(false);
+
+  const defaultPreset = SYNTHETIC_RECORDINGS[0]!;
+  const [recordingName, setRecordingName] = useState(defaultPreset.name);
+  const [parsedRecording, setParsedRecording] = useState<ParsedRecording>(() =>
+    parseRecordingText(defaultPreset.content, defaultPreset.format),
+  );
+  const [mappingConfig, setMappingConfig] = useState<SignalMappingConfig>(defaultPreset.mapping);
+  const [recordingFrameIndex, setRecordingFrameIndex] = useState(0);
+  const [recordingPlaying, setRecordingPlaying] = useState(true);
+  const [recordingLoop, setRecordingLoop] = useState(true);
+  const [recordingRate, setRecordingRate] = useState(1);
+  const [recordingError, setRecordingError] = useState<string | null>(null);
+  const recordingIndexRef = useRef(0);
+  const recordingSeqRef = useRef(0);
+  const recordingBaseMsRef = useRef(0);
 
   // Restore saved WebSocket endpoint after hydration (never during SSR)
   useEffect(() => {
@@ -91,7 +139,12 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     } catch {
       // Storage restrictions cannot enable bench injection or change the source silently.
     }
-    if (requested === "websocket" || requested === "simulator" || requested === "ws-loopback") {
+    if (
+      requested === "websocket" ||
+      requested === "simulator" ||
+      requested === "ws-loopback" ||
+      requested === "recorded"
+    ) {
       sourceRef.current = requested;
       setSourceState(requested);
     }
@@ -127,16 +180,21 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     setOverridesState({});
     setFaultInjectionsState({});
     setWarningOverridesState({});
+    setDoorOverridesState({});
+    setMessageOverridesState(null);
     setFeedFrozenState(false);
     faultInjectionsRef.current = {};
     simRef.current?.setOverrides({});
     simRef.current?.setFaultInjections({});
     simRef.current?.setWarningOverrides({});
+    simRef.current?.setDoorOverrides({});
+    simRef.current?.setMessageOverrides(null);
     simRef.current?.setFeedFrozen(false, Date.now());
   }, []);
   const setBenchTesting = useCallback(
     (enabled: boolean) => {
-      const allowed = enabled && sourceRef.current !== "websocket";
+      const allowed =
+        enabled && sourceRef.current !== "websocket" && sourceRef.current !== "recorded";
       benchTestingRef.current = allowed;
       setBenchTestingState(allowed);
       if (!allowed) clearBenchControls();
@@ -164,29 +222,41 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     [clearBenchControls],
   );
   const canInject = useCallback(
-    () => benchTestingRef.current && sourceRef.current !== "websocket",
+    () =>
+      benchTestingRef.current &&
+      sourceRef.current !== "websocket" &&
+      sourceRef.current !== "recorded",
     [],
   );
 
   const applyPerSignalStaleOverride = useCallback(
     (processed: ProcessedTelemetry, now: number): ProcessedTelemetry => {
-      if (!benchTestingRef.current || sourceRef.current === "websocket") return processed;
+      if (
+        !benchTestingRef.current ||
+        sourceRef.current === "websocket" ||
+        sourceRef.current === "recorded"
+      ) {
+        return processed;
+      }
       const faults = faultInjectionsRef.current;
       const staleKeys = (Object.keys(faults) as SignalKey[]).filter((k) => faults[k] === "stale");
       if (staleKeys.length === 0) return processed;
 
       const next = { ...processed };
       for (const key of staleKeys) {
-        if (key === "gear") {
-          next.gear = evaluateStaleness(
-            { ...next.gear, updatedAt: now - (GEAR_STALE_MS + 2500) },
-            GEAR_STALE_MS,
+        if (key in ENUM_STALE_MS) {
+          const enumKey = key as EnumSignalKey;
+          const staleMs = ENUM_STALE_MS[enumKey];
+          (next as Record<string, unknown>)[enumKey] = evaluateStaleness(
+            { ...next[enumKey], updatedAt: now - (staleMs + 2500) },
+            staleMs,
             now,
           );
         } else {
-          const spec = NUMERIC_SIGNAL_SPECS[key];
-          next[key] = evaluateStaleness(
-            { ...next[key], updatedAt: now - (spec.staleMs + 2500) },
+          const numKey = key as NumericSignalKey;
+          const spec = NUMERIC_SIGNAL_SPECS[numKey];
+          next[numKey] = evaluateStaleness(
+            { ...next[numKey], updatedAt: now - (spec.staleMs + 2500) },
             spec.staleMs,
             now,
           );
@@ -253,6 +323,24 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     [canInject],
   );
 
+  const setDoorOverrides = useCallback(
+    (next: Partial<DoorStatusState>) => {
+      if (!canInject()) return;
+      setDoorOverridesState(next);
+      simRef.current?.setDoorOverrides(next);
+    },
+    [canInject],
+  );
+
+  const setMessageOverrides = useCallback(
+    (next: VehicleWarningMessage[] | null) => {
+      if (!canInject()) return;
+      setMessageOverridesState(next);
+      simRef.current?.setMessageOverrides(next);
+    },
+    [canInject],
+  );
+
   const setFeedFrozen = useCallback(
     (frozen: boolean) => {
       if (!canInject()) return;
@@ -278,11 +366,114 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     [canInject, ingestFrame],
   );
 
+  const restartRecording = useCallback(() => {
+    recordingIndexRef.current = 0;
+    recordingBaseMsRef.current = Date.now();
+    setRecordingFrameIndex(0);
+  }, []);
+
+  const selectSyntheticRecording = useCallback((id: string) => {
+    const preset = SYNTHETIC_RECORDINGS.find((p) => p.id === id);
+    if (!preset) return;
+    try {
+      const parsed = parseRecordingText(preset.content, preset.format);
+      setParsedRecording(parsed);
+      setMappingConfig(preset.mapping);
+      setRecordingName(preset.name);
+      setRecordingError(null);
+      recordingIndexRef.current = 0;
+      recordingBaseMsRef.current = Date.now();
+      setRecordingFrameIndex(0);
+    } catch (err) {
+      setRecordingError(err instanceof Error ? err.message : "Failed to load preset");
+    }
+  }, []);
+
+  const loadRecordingText = useCallback(
+    (name: string, text: string, formatHint?: "csv" | "json") => {
+      try {
+        const parsed = parseRecordingText(text, formatHint);
+        setParsedRecording(parsed);
+        setRecordingName(name);
+        setRecordingError(null);
+        recordingIndexRef.current = 0;
+        recordingBaseMsRef.current = Date.now();
+        setRecordingFrameIndex(0);
+        setMappingConfig((prev) => ({
+          ...prev,
+          sourceId: name.replace(/\.[^.]+$/, ""),
+          rules: parsed.format === "json" ? [] : prev.rules,
+        }));
+      } catch (err) {
+        setRecordingError(err instanceof Error ? err.message : "Failed to parse recording");
+      }
+    },
+    [],
+  );
+
+  const updateMappingConfig = useCallback((next: SignalMappingConfig) => {
+    setMappingConfig(next);
+    recordingIndexRef.current = 0;
+    recordingBaseMsRef.current = Date.now();
+    setRecordingFrameIndex(0);
+  }, []);
+
   // Main 60 FPS telemetry loop for Simulator & Offline WS Loopback, plus staleness watchdog for live WS
   useEffect(() => {
     if (!ready) return;
     let rafId = 0;
     let lastTime = performance.now();
+
+    if (source === "recorded") {
+      connectionStateRef.current = "connected";
+      telemetryRef.current = createEmptyProcessedTelemetry("recorded", "connected", Date.now());
+      setTelemetry(telemetryRef.current);
+      setWsStatusMessage(`Offline recording playback: ${recordingName}`);
+      recordingBaseMsRef.current = Date.now();
+
+      const emitCurrentRow = () => {
+        const rows = parsedRecording.rows;
+        if (rows.length === 0) return;
+        const idx = recordingIndexRef.current;
+        const row = rows[idx];
+        if (!row) return;
+        const now = Date.now();
+        recordingSeqRef.current += 1;
+        const frame = mapRecordedRowToFrame(
+          row,
+          mappingConfig,
+          recordingSeqRef.current,
+          now,
+          recordingBaseMsRef.current,
+        );
+        ingestFrame(frame, "recorded");
+        setRecordingFrameIndex(idx);
+        if (recordingPlaying) {
+          if (idx + 1 < rows.length) {
+            recordingIndexRef.current = idx + 1;
+          } else if (recordingLoop) {
+            recordingIndexRef.current = 0;
+          }
+        }
+      };
+
+      emitCurrentRow();
+      const intervalMs = Math.max(150, Math.round(1000 / Math.max(0.25, recordingRate)));
+      const timer = setInterval(() => {
+        if (recordingPlaying) {
+          emitCurrentRow();
+        } else {
+          const refreshed = refreshTelemetryStaleness(
+            telemetryRef.current,
+            Date.now(),
+            connectionStateRef.current,
+          );
+          telemetryRef.current = refreshed;
+          setTelemetry(refreshed);
+        }
+      }, intervalMs);
+      return () => clearInterval(timer);
+    }
 
     if (source === "simulator" || source === "ws-loopback") {
       connectionStateRef.current = "connected";
@@ -364,7 +555,19 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       clearInterval(watchdog);
       client.disconnect();
     };
-  }, [ready, source, wsUrl, wsReconnectNonce, ingestFrame]);
+  }, [
+    ready,
+    source,
+    wsUrl,
+    wsReconnectNonce,
+    ingestFrame,
+    parsedRecording,
+    mappingConfig,
+    recordingPlaying,
+    recordingLoop,
+    recordingRate,
+    recordingName,
+  ]);
 
   const value = useMemo<TelemetryContextValue>(
     () => ({
@@ -387,10 +590,30 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       setFaultInjections,
       warningOverrides,
       setWarningOverrides,
+      doorOverrides,
+      setDoorOverrides,
+      messageOverrides,
+      setMessageOverrides,
       feedFrozen,
       setFeedFrozen,
       resetTrip,
       injectCustomFrame,
+      recordingName,
+      recordingColumns: parsedRecording.columns,
+      recordingFrameIndex,
+      recordingFrameCount: parsedRecording.rows.length,
+      recordingPlaying,
+      recordingLoop,
+      recordingRate,
+      recordingError,
+      mappingConfig,
+      selectSyntheticRecording,
+      loadRecordingText,
+      updateMappingConfig,
+      setRecordingPlaying,
+      setRecordingLoop,
+      setRecordingRate,
+      restartRecording,
     }),
     [
       telemetry,
@@ -411,10 +634,27 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       setFaultInjections,
       warningOverrides,
       setWarningOverrides,
+      doorOverrides,
+      setDoorOverrides,
+      messageOverrides,
+      setMessageOverrides,
       feedFrozen,
       setFeedFrozen,
       resetTrip,
       injectCustomFrame,
+      recordingName,
+      parsedRecording.columns,
+      parsedRecording.rows.length,
+      recordingFrameIndex,
+      recordingPlaying,
+      recordingLoop,
+      recordingRate,
+      recordingError,
+      mappingConfig,
+      selectSyntheticRecording,
+      loadRecordingText,
+      updateMappingConfig,
+      restartRecording,
     ],
   );
 

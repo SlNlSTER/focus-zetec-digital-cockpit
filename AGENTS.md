@@ -35,5 +35,6 @@ use the editor.
 - Treat each WebSocket connection as a sequence epoch and retain prior sample age across reconnects; restart counters must not revive stale measurements.
 - Keep warning values boolean-or-null and expose their validated signal records; missing data must never confirm an inactive fault.
 - Gate all simulator mutations with explicit bench-testing mode and a non-external source; UI disabling alone is insufficient isolation.
+- Enforce strict three-origin separation (`simulated`, `recorded`, `vehicle`) in both providers and validators so recorded or simulated frames can never be labelled as live vehicle telemetry.
 - Prerender the public dashboard and bundle fonts locally; the Pi serves only the static artifact using the independent deployment tooling.
 - Use one backend worker with an event-loop connection cap and a receive task; disconnects must release slots promptly.

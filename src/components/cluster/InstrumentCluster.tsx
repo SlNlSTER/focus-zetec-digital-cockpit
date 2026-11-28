@@ -168,6 +168,12 @@ export function InstrumentCluster() {
             gear={telemetry.gear}
             shiftHint={telemetry.shiftHint}
             outsideTempC={telemetry.outsideTempC}
+            ignitionStatus={telemetry.ignitionStatus}
+            headlightStatus={telemetry.headlightStatus}
+            cruiseControlStatus={telemetry.cruiseControlStatus}
+            autoStartStopStatus={telemetry.autoStartStopStatus}
+            doors={telemetry.doors}
+            messages={telemetry.messages}
             trip={telemetry.trip}
             tripMode={activeTripMode}
             onCycleTripMode={cycleTripMode}
