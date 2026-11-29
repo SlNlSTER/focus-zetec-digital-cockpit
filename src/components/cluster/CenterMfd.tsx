@@ -84,7 +84,7 @@ export const CenterMfd = memo(function CenterMfd({
   const isSweeping = sweepProgress !== null;
   const speedValid = isSweeping || (speedMph.status === "valid" && speedMph.value !== null);
   const displaySpeed = isSweeping
-    ? Math.round(sweepProgress * 140)
+    ? Math.round(sweepProgress * 160)
     : Math.round(speedMph.value ?? 0);
 
   const gearValid = !isSweeping && gear.status === "valid" && gear.value !== null;
@@ -142,24 +142,24 @@ export const CenterMfd = memo(function CenterMfd({
         <span className="cluster-mono text-[20px] font-semibold text-cluster-fg">{clockText}</span>
       </div>
 
-      {/* Hero Digital Speedometer (MPH) */}
+      {/* Center Display: Digital Speed, Selected Gear & Vehicle Messages */}
       <div className="flex flex-col items-center justify-center my-auto py-2">
         {speedValid ? (
           <>
             <div
-              className="cluster-numeral text-[128px] leading-none font-extrabold tracking-tight text-cluster-fg cluster-accent-glow"
+              className="cluster-numeral text-[104px] leading-none font-extrabold tracking-tight text-cluster-fg cluster-accent-glow"
               aria-label={`Speed ${displaySpeed} MPH`}
             >
               {displaySpeed}
             </div>
-            <div className="mt-1 text-[16px] font-bold tracking-[0.34em] uppercase text-cluster-accent">
+            <div className="mt-1 text-[14px] font-bold tracking-[0.34em] uppercase text-cluster-accent">
               MPH
             </div>
           </>
         ) : (
           <div className="flex flex-col items-center cluster-fault-pulse">
             <div
-              className="cluster-mono text-[108px] leading-none font-bold"
+              className="cluster-mono text-[92px] leading-none font-bold"
               style={{
                 color:
                   speedMph.status === "invalid" ? "var(--cluster-danger)" : "var(--cluster-warn)",
@@ -179,8 +179,8 @@ export const CenterMfd = memo(function CenterMfd({
           </div>
         )}
 
-        {/* Gear Indicator + EcoBoost Shift Prompt */}
-        <div className="mt-5 flex items-center gap-4">
+        {/* Selected Gear Indicator + Shift Prompt */}
+        <div className="mt-4 flex items-center gap-4">
           <div className="w-8 flex justify-end">
             {gearValid && shiftHint === "down" && (
               <span
@@ -194,14 +194,14 @@ export const CenterMfd = memo(function CenterMfd({
           </div>
 
           <div
-            className="flex items-center justify-center w-16 h-14 rounded-lg border-2"
+            className="flex items-center justify-center w-20 h-16 rounded-lg border-2"
             style={{
               borderColor: gearValid ? "var(--cluster-accent)" : "var(--cluster-warn)",
               backgroundColor: "var(--cluster-bg)",
             }}
           >
             <span
-              className="cluster-numeral text-[34px] font-extrabold leading-none"
+              className="cluster-numeral text-[40px] font-extrabold leading-none"
               style={{ color: gearValid ? "var(--cluster-fg)" : "var(--cluster-warn)" }}
               aria-label="Gear Indicator"
             >

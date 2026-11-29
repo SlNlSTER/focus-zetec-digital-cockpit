@@ -1,7 +1,8 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BoostFuelGauge } from "@/components/cluster/BoostFuelGauge";
+import { InstrumentCluster } from "@/components/cluster/InstrumentCluster";
+import { SpeedometerGauge } from "@/components/cluster/SpeedometerGauge";
 import { TachometerGauge } from "@/components/cluster/TachometerGauge";
 import { TelemetryProvider, useTelemetry } from "@/telemetry/provider";
 import type { SignalValue } from "@/telemetry/types";
@@ -32,13 +33,42 @@ function RecordedGaugeHarness() {
   return (
     <div>
       <TachometerGauge rpm={telemetry.rpm} coolantTempC={telemetry.coolantTempC} sweepProgress={null} />
-      <BoostFuelGauge
-        boostPsi={telemetry.boostPsi}
+      <SpeedometerGauge
+        speedMph={telemetry.speedMph}
         fuelLevelPct={telemetry.fuelLevelPct}
         rangeMiles={telemetry.rangeMiles}
         sweepProgress={null}
       />
     </div>
+  );
+}
+
+function ClusterBoostExclusionHarness() {
+  const { telemetry, setBenchTesting, setFaultInjections } = useTelemetry();
+  return (
+    <>
+      <InstrumentCluster />
+      <span data-testid="raw-boost-status">{telemetry.boostPsi.status}</span>
+      <span data-testid="raw-missing-count">{telemetry.missingCount}</span>
+      <button
+        type="button"
+        onClick={() => {
+          setBenchTesting(true);
+          setFaultInjections({ boostPsi: "missing" });
+        }}
+      >
+        Inject Boost Missing
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setBenchTesting(true);
+          setFaultInjections({ boostPsi: "missing", rpm: "missing" });
+        }}
+      >
+        Inject Boost And Rpm Missing
+      </button>
+    </>
   );
 }
 
@@ -51,7 +81,7 @@ describe("Gauge needle rotation and smoothing", () => {
     vi.useFakeTimers();
     rafCallbacks = new Map();
     nextRafId = 1;
-    nowMs = 1000;
+    nowMs = performance.now();
 
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
       const id = nextRafId++;
@@ -72,7 +102,7 @@ describe("Gauge needle rotation and smoothing", () => {
 
   function flushFrames(count: number, stepMs = 16) {
     for (let i = 0; i < count; i += 1) {
-      nowMs += stepMs;
+      nowMs = Math.max(nowMs, performance.now()) + stepMs;
       const pending = Array.from(rafCallbacks.entries());
       rafCallbacks.clear();
       act(() => {
@@ -115,23 +145,23 @@ describe("Gauge needle rotation and smoothing", () => {
     expect(needle.getAttribute("opacity")).toBe("0.25");
   });
 
-  it("updates Boost needle rotation smoothly across vacuum and positive boost values", () => {
+  it("updates Speedometer needle rotation smoothly across MPH values and parks on missing data", () => {
     const { rerender } = render(
-      <BoostFuelGauge
-        boostPsi={validSignal(-6.4)}
+      <SpeedometerGauge
+        speedMph={validSignal(0)}
         fuelLevelPct={validSignal(68)}
         rangeMiles={validSignal(360)}
         sweepProgress={null}
       />,
     );
-    const needle = screen.getByTestId("boost-needle");
+    const needle = screen.getByTestId("speed-needle");
     const initialDeg = parseTransformDeg(needle);
-    expect(initialDeg).toBeCloseTo(-102.6, 1);
+    expect(initialDeg).toBeCloseTo(-135, 1);
     expect(needle.style.transformOrigin).toBe("0px 0px");
 
     rerender(
-      <BoostFuelGauge
-        boostPsi={validSignal(10)}
+      <SpeedometerGauge
+        speedMph={validSignal(80)}
         fuelLevelPct={validSignal(68)}
         rangeMiles={validSignal(360)}
         sweepProgress={null}
@@ -140,28 +170,28 @@ describe("Gauge needle rotation and smoothing", () => {
     flushFrames(6, 16);
     const midDeg = parseTransformDeg(needle);
     expect(midDeg).toBeGreaterThan(initialDeg + 20);
-    expect(midDeg).toBeLessThan(45);
+    expect(midDeg).toBeLessThan(0);
 
-    // Converges to +10 PSI (+45 deg)
+    // Converges to 80 MPH (0 deg, mid-scale of 0-160 MPH)
     flushFrames(55, 16);
-    expect(parseTransformDeg(needle)).toBeCloseTo(45, 1);
+    expect(parseTransformDeg(needle)).toBeCloseTo(0, 1);
     expect(rafCallbacks.size).toBe(0);
 
-    // Missing boost parks at 0 PSI (-45 deg) with dimmed opacity
+    // Missing speed parks at 0 MPH (-135 deg) with dimmed opacity
     rerender(
-      <BoostFuelGauge
-        boostPsi={missingSignal()}
+      <SpeedometerGauge
+        speedMph={missingSignal()}
         fuelLevelPct={validSignal(68)}
         rangeMiles={validSignal(360)}
         sweepProgress={null}
       />,
     );
     flushFrames(60, 16);
-    expect(parseTransformDeg(needle)).toBeCloseTo(-45, 1);
+    expect(parseTransformDeg(needle)).toBeCloseTo(-135, 1);
     expect(needle.getAttribute("opacity")).toBe("0.25");
   });
 
-  it("rotates both RPM and Boost needles during offline synthetic recorded playback", () => {
+  it("rotates both RPM and Speedometer needles during offline synthetic recorded playback", () => {
     window.history.replaceState({}, "", "/?source=recorded");
     render(
       <TelemetryProvider>
@@ -169,33 +199,68 @@ describe("Gauge needle rotation and smoothing", () => {
       </TelemetryProvider>,
     );
 
-    // Frame 0 of synthetic-focus-city-commute: rpm=850 (-102.21 deg), boostPsi=-6.4 (-102.6 deg)
+    // Frame 0 of synthetic-focus-city-commute: rpm=850 (-102.21 deg), speedMph=0 (-135 deg)
     flushFrames(60, 16);
     const rpmNeedle = screen.getByTestId("rpm-needle");
-    const boostNeedle = screen.getByTestId("boost-needle");
+    const speedNeedle = screen.getByTestId("speed-needle");
     const frame0RpmDeg = parseTransformDeg(rpmNeedle);
-    const frame0BoostDeg = parseTransformDeg(boostNeedle);
+    const frame0SpeedDeg = parseTransformDeg(speedNeedle);
     expect(frame0RpmDeg).toBeCloseTo(-102.21, 1);
-    expect(frame0BoostDeg).toBeCloseTo(-102.6, 1);
+    expect(frame0SpeedDeg).toBeCloseTo(-135, 1);
 
-    // Advance 1s to Frame 1: rpm=2120 (-53.23 deg), boostPsi=+3.8 (-10.8 deg)
+    // Advance 1s to Frame 1: rpm=2120 (-53.23 deg), speedMph=18.4 (-103.95 deg)
     act(() => {
       vi.advanceTimersByTime(1000);
     });
     flushFrames(60, 16);
     const frame1RpmDeg = parseTransformDeg(rpmNeedle);
-    const frame1BoostDeg = parseTransformDeg(boostNeedle);
+    const frame1SpeedDeg = parseTransformDeg(speedNeedle);
     expect(frame1RpmDeg).toBeCloseTo(-53.23, 1);
-    expect(frame1BoostDeg).toBeCloseTo(-10.8, 1);
+    expect(frame1SpeedDeg).toBeCloseTo(-103.95, 1);
     expect(frame1RpmDeg).toBeGreaterThan(frame0RpmDeg + 40);
-    expect(frame1BoostDeg).toBeGreaterThan(frame0BoostDeg + 80);
+    expect(frame1SpeedDeg).toBeGreaterThan(frame0SpeedDeg + 20);
 
-    // Advance another 1s to Frame 2: rpm=2340 (-44.74 deg), boostPsi=+6.2 (+10.8 deg)
+    // Advance another 1s to Frame 2: rpm=2340 (-44.74 deg), speedMph=31.2 (-82.35 deg)
     act(() => {
       vi.advanceTimersByTime(1000);
     });
     flushFrames(60, 16);
     expect(parseTransformDeg(rpmNeedle)).toBeCloseTo(-44.74, 1);
-    expect(parseTransformDeg(boostNeedle)).toBeCloseTo(10.8, 1);
+    expect(parseTransformDeg(speedNeedle)).toBeCloseTo(-82.35, 1);
+  });
+
+  it("omits boost from the main cluster interface and missing-signal count while retaining boost telemetry", () => {
+    render(
+      <TelemetryProvider>
+        <ClusterBoostExclusionHarness />
+      </TelemetryProvider>,
+    );
+
+    // Main dual-dial cluster renders tachometer + speedometer, never the removed boost gauge
+    expect(screen.getByLabelText("Tachometer")).toBeInTheDocument();
+    expect(screen.getByLabelText("Speedometer and Fuel Gauge")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Turbo Boost and Fuel Gauge")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("boost-needle")).not.toBeInTheDocument();
+
+    // Missing boost alone is retained in telemetry, but excluded from main cluster missing-signal count
+    fireEvent.click(screen.getByText("Inject Boost Missing"));
+    for (let i = 0; i < 4; i += 1) {
+      vi.setSystemTime(Date.now() + 16);
+      flushFrames(1, 16);
+    }
+    expect(screen.getByTestId("raw-boost-status")).toHaveTextContent("missing");
+    expect(screen.getByTestId("raw-missing-count")).toHaveTextContent("1");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    // When RPM is also missing, raw missingCount is 2, but main cluster displays MISSING SIGNAL (1)
+    fireEvent.click(screen.getByText("Inject Boost And Rpm Missing"));
+    for (let i = 0; i < 4; i += 1) {
+      vi.setSystemTime(Date.now() + 16);
+      flushFrames(1, 16);
+    }
+    expect(screen.getByTestId("raw-missing-count")).toHaveTextContent("2");
+    expect(screen.getByRole("status")).toHaveTextContent("MISSING SIGNAL (1)");
+
+    expect(screen.queryByText(/MISSING SIGNAL \(2\)/)).not.toBeInTheDocument();
   });
 });

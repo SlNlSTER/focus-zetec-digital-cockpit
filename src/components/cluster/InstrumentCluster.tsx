@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { useTelemetry } from "@/telemetry/provider";
 import type { ClusterTheme, TripMode } from "@/telemetry/types";
-import { BoostFuelGauge } from "./BoostFuelGauge";
 import { CenterMfd } from "./CenterMfd";
 import { DeveloperPanel } from "./DeveloperPanel";
+import { SpeedometerGauge } from "./SpeedometerGauge";
 import { StartupOverlay } from "./StartupOverlay";
 import { TachometerGauge } from "./TachometerGauge";
 import { WarningLightBar } from "./WarningLightBar";
@@ -108,15 +108,31 @@ export function InstrumentCluster() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [cycleTripMode, replayStartup, setTheme]);
 
+  // Exclude boostPsi from main-cluster health/missing summary since boost is not shown on the main dials
+  const displayFaultCount =
+    telemetry.faultCount - (telemetry.boostPsi.status === "invalid" ? 1 : 0);
+  const displayStaleCount =
+    telemetry.staleCount - (telemetry.boostPsi.status === "stale" ? 1 : 0);
+  const displayMissingCount =
+    telemetry.missingCount - (telemetry.boostPsi.status === "missing" ? 1 : 0);
+  const displayHealth =
+    telemetry.connectionState !== "connected"
+      ? "disconnected"
+      : displayFaultCount > 0
+        ? "fault"
+        : displayStaleCount + displayMissingCount > 0
+          ? "degraded"
+          : "healthy";
+
   const faultSummary =
-    telemetry.overallHealth === "disconnected"
+    displayHealth === "disconnected"
       ? "TELEMETRY DISCONNECTED"
-      : telemetry.faultCount > 0
-        ? `SIGNAL FAULT (${telemetry.faultCount})`
-        : telemetry.staleCount > 0
-          ? `STALE DATA (${telemetry.staleCount})`
-          : telemetry.missingCount > 0
-            ? `MISSING SIGNAL (${telemetry.missingCount})`
+      : displayFaultCount > 0
+        ? `SIGNAL FAULT (${displayFaultCount})`
+        : displayStaleCount > 0
+          ? `STALE DATA (${displayStaleCount})`
+          : displayMissingCount > 0
+            ? `MISSING SIGNAL (${displayMissingCount})`
             : null;
 
   const activeTripMode = TRIP_MODES[tripModeIndex] ?? "tripA";
@@ -151,11 +167,11 @@ export function InstrumentCluster() {
         <WarningLightBar
           warnings={telemetry.warnings}
           lampCheck={lampCheck}
-          overallHealth={telemetry.overallHealth}
+          overallHealth={displayHealth}
           faultSummary={faultSummary}
         />
 
-        {/* Main Three-Pod Instrument Layout: Tachometer | Center MFD | Turbo Boost & Fuel */}
+        {/* Traditional Dual-Dial Instrument Layout: Tachometer | Center MFD | Speedometer */}
         <div className="relative z-10 flex items-center justify-between px-12 flex-1">
           <TachometerGauge
             rpm={telemetry.rpm}
@@ -182,8 +198,8 @@ export function InstrumentCluster() {
             sweepProgress={sweepProgress}
           />
 
-          <BoostFuelGauge
-            boostPsi={telemetry.boostPsi}
+          <SpeedometerGauge
+            speedMph={telemetry.speedMph}
             fuelLevelPct={telemetry.fuelLevelPct}
             rangeMiles={telemetry.rangeMiles}
             sweepProgress={sweepProgress}
