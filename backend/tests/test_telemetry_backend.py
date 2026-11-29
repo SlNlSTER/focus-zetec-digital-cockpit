@@ -272,3 +272,126 @@ def test_recorded_provider_respects_relative_ms_duration_at_1x_and_2x():
     p2x.sample(0.0, 1700000000000)
     f_2x_end = p2x.sample(43.1, 1700000043100)
     assert f_2x_end.rpm == 850 + 2871
+
+
+def test_synthetic_bench_csv_auto_maps_preserves_timing_zeros_and_missing():
+    recording_path = BACKEND_ROOT.parent / "recordings" / "focus-bench-synthetic.csv"
+    assert recording_path.is_file()
+
+    p1x = RecordedTelemetryProvider.from_file(recording_path, loop=False, playback_rate=1.0)
+    assert p1x.data_origin == "recorded"
+    assert p1x.provider_id == "recorded:focus-bench-synthetic"
+
+    f0 = p1x.sample(0.0, 1700000000000)
+    assert f0.dataOrigin == "recorded"
+    assert f0.rpm == 820
+    assert f0.speedMph == 0.0
+    assert f0.signalValidity["speedMph"] == "valid"
+    assert f0.rangeMiles is None
+    assert f0.signalValidity["rangeMiles"] == "missing"
+
+    # t = 500ms -> RPM=2240, MAP is empty cell -> must stay None / missing
+    f500 = p1x.sample(0.5, 1700000000500)
+    assert f500.rpm == 2240
+    assert f500.intakeMapKpa is None
+    assert f500.signalValidity["intakeMapKpa"] == "missing"
+
+    # t = 1000ms -> RPM=3950, FLI is "NA" -> must stay None / missing
+    f1000 = p1x.sample(0.5, 1700000001000)
+    assert f1000.rpm == 3950
+    assert f1000.fuelLevelPct is None
+    assert f1000.signalValidity["fuelLevelPct"] == "missing"
+
+    # 2x speed reaches t = 1000ms row in 500ms wall time
+    p2x = RecordedTelemetryProvider.from_file(recording_path, loop=False, playback_rate=2.0)
+    p2x.sample(0.0, 1700000000000)
+    f2x = p2x.sample(0.5, 1700000000500)
+    assert f2x.rpm == 3950
+
+    # 0.5x speed reaches t = 500ms row in 1000ms wall time
+    p05x = RecordedTelemetryProvider.from_file(recording_path, loop=False, playback_rate=0.5)
+    p05x.sample(0.0, 1700000000000)
+    f05x = p05x.sample(1.0, 1700000001000)
+    assert f05x.rpm == 2240
+    assert f05x.intakeMapKpa is None
+
+    # Looping wraps back to start after recording duration + tail step
+    p_loop = RecordedTelemetryProvider.from_file(recording_path, loop=True, playback_rate=1.0)
+    p_loop.sample(0.0, 1700000000000)
+    f_peak = p_loop.sample(1.0, 1700000001000)
+    assert f_peak.rpm == 3950
+    f_wrapped = p_loop.sample(3.15, 1700000004150)
+    assert f_wrapped.rpm == 820
+
+
+@pytest.mark.parametrize("filename", ["focus-bench-synthetic.csv", "focus-motorway-metric.csv"])
+def test_csv_recordings_stream_over_websocket_with_recorded_origin(filename):
+    local = create_app()
+    with TestClient(local) as client:
+        with client.websocket_connect(f"/ws/telemetry?recording={filename}&hz=60", headers=ORIGIN) as ws:
+            frame = ws.receive_json()
+            assert frame["dataOrigin"] == "recorded"
+            assert frame["providerId"] == f"recorded:{Path(filename).stem}"
+            assert frame["sequence"] == 1
+            assert frame["rpm"] is not None
+            assert frame["speedMph"] is not None
+    assert local.state.active_connections == 0
+
+
+def test_recorded_stream_disconnect_reconnect_and_slot_recovery():
+    local = create_app(max_connections=1)
+    with TestClient(local) as client:
+        for _ in range(3):
+            with client.websocket_connect(
+                "/ws/telemetry?recording=focus-bench-synthetic.csv&hz=60&rate=2.0", headers=ORIGIN
+            ) as ws:
+                first, second = ws.receive_json(), ws.receive_json()
+                assert first["sequence"] == 1
+                assert second["sequence"] == 2
+                assert first["dataOrigin"] == "recorded"
+                assert second["dataOrigin"] == "recorded"
+                assert first["providerId"] == "recorded:focus-bench-synthetic"
+                assert first["speedMph"] == 0.0
+                assert first["signalValidity"]["speedMph"] == "valid"
+                assert first["rangeMiles"] is None
+                assert first["signalValidity"]["rangeMiles"] == "missing"
+        # Simulated stream remains explicitly labelled simulated
+        with client.websocket_connect("/ws/telemetry?scenario=city&hz=60", headers=ORIGIN) as sim_ws:
+            sim_frame = sim_ws.receive_json()
+            assert sim_frame["dataOrigin"] == "simulated"
+    assert local.state.active_connections == 0
+
+
+def test_env_default_recording_updates_health_and_stream(monkeypatch):
+    monkeypatch.setenv("TELEMETRY_RECORDING", "focus-bench-synthetic.csv")
+    local = create_app()
+    with TestClient(local) as client:
+        health = client.get("/health").json()
+        assert health["dataOrigin"] == "recorded"
+        assert health["providerId"] == "recorded:focus-bench-synthetic"
+        with client.websocket_connect("/ws/telemetry?hz=60", headers=ORIGIN) as ws:
+            frame = ws.receive_json()
+            assert frame["dataOrigin"] == "recorded"
+            assert frame["providerId"] == "recorded:focus-bench-synthetic"
+    assert local.state.active_connections == 0
+
+
+@pytest.mark.parametrize("bad_name", ["../backend/run.py", "..\\backend\\run.py", "missing-file.csv", "focus.txt"])
+def test_recording_path_traversal_and_unknown_files_rejected(bad_name):
+    local = create_app(max_connections=1)
+    with TestClient(local) as client:
+        with client.websocket_connect(f"/ws/telemetry?recording={bad_name}", headers=ORIGIN) as ws:
+            with pytest.raises(WebSocketDisconnect) as error:
+                ws.receive_json()
+            assert error.value.code == 1011
+    assert local.state.active_connections == 0
+
+
+def test_recorded_csv_corrupt_numeric_cell_marked_invalid_without_inventing_zero():
+    csv_text = "time(ms);RPM(1/min);VSS(km/h)\n0;ERR;0.0\n"
+    provider = RecordedTelemetryProvider.from_csv_text(csv_text)
+    frame = provider.sample(0.0, 1700000000000)
+    assert frame.rpm is None
+    assert frame.signalValidity["rpm"] == "invalid"
+    assert frame.speedMph == 0.0
+    assert frame.signalValidity["speedMph"] == "valid"

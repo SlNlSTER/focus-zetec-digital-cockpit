@@ -13,14 +13,30 @@ from app.providers import RecordedTelemetryProvider, SimulatedEcoBoostProvider, 
 logger = logging.getLogger("telemetry")
 DEFAULT_ORIGINS = [f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in (8080, 5173, 4173)]
 RECORDINGS_DIR = Path(__file__).resolve().parents[2] / "recordings"
+ALLOWED_RECORDING_EXTENSIONS = {".csv", ".json"}
 
-def create_provider(scenario: DriveScenario = "city", recording: str | None = None) -> TelemetryProvider:
-    if recording:
-        safe_name = Path(recording).name
-        candidate = RECORDINGS_DIR / safe_name
-        if not candidate.is_file():
-            raise ValueError(f"Recording not found: {safe_name}")
-        return RecordedTelemetryProvider.from_file(candidate)
+def _resolve_recording_path(recording: str) -> Path:
+    if not recording or Path(recording).name != recording or "/" in recording or "\\" in recording or ".." in recording:
+        raise ValueError(f"Invalid recording filename: {recording}")
+    recordings_root = RECORDINGS_DIR.resolve()
+    candidate = (recordings_root / recording).resolve()
+    if candidate.parent != recordings_root or candidate.suffix.lower() not in ALLOWED_RECORDING_EXTENSIONS:
+        raise ValueError(f"Recording not permitted: {recording}")
+    if not candidate.is_file():
+        raise ValueError(f"Recording not found: {recording}")
+    return candidate
+
+def create_provider(
+    scenario: DriveScenario = "city",
+    recording: str | None = None,
+    *,
+    playback_rate: float = 1.0,
+    loop: bool = True,
+) -> TelemetryProvider:
+    selected_recording = recording if recording is not None else os.environ.get("TELEMETRY_RECORDING")
+    if selected_recording:
+        candidate = _resolve_recording_path(selected_recording.strip())
+        return RecordedTelemetryProvider.from_file(candidate, loop=loop, playback_rate=playback_rate)
     return SimulatedEcoBoostProvider(scenario=scenario)
 
 def create_app(*, allowed_origins: list[str] | None = None, max_connections: int = 4) -> FastAPI:
@@ -39,7 +55,9 @@ def create_app(*, allowed_origins: list[str] | None = None, max_connections: int
     @app.websocket("/ws/telemetry")
     async def telemetry_websocket(websocket: WebSocket, scenario: DriveScenario = Query(default="city"),
                                   hz: int = Query(default=30, ge=1, le=60),
-                                  recording: str | None = Query(default=None)) -> None:
+                                  recording: str | None = Query(default=None),
+                                  rate: float = Query(default=1.0, ge=0.25, le=4.0),
+                                  loop: bool = Query(default=True)) -> None:
         # CORS middleware does not secure WebSockets. Deny missing/null/foreign origins.
         if websocket.headers.get("origin") not in origins:
             await websocket.close(code=1008, reason="Origin not allowed")
@@ -53,7 +71,10 @@ def create_app(*, allowed_origins: list[str] | None = None, max_connections: int
         sender: asyncio.Task | None = None
         try:
             await websocket.accept()
-            provider = create_provider(scenario, recording) if recording else create_provider(scenario)
+            if recording is not None or os.environ.get("TELEMETRY_RECORDING"):
+                provider = create_provider(scenario, recording, playback_rate=rate, loop=loop)
+            else:
+                provider = create_provider(scenario)
 
             async def receive_only_disconnects() -> None:
                 while True:

@@ -48,6 +48,38 @@ bun run dev -- --host 127.0.0.1 --port 8080
 
 Open `http://127.0.0.1:8080/?source=websocket`. `/health` is available at `http://127.0.0.1:8765/health`. The WebSocket endpoint is `ws://localhost:8765/ws/telemetry`; optional parameters are `scenario=idle|city|motorway|spirited|coldStart`, `recording=<filename>` (from `recordings/`), and `hz=1..60` (default city, 30 Hz).
 
+### Windows PowerShell (local offline backend & tests)
+
+Run these commands from the repository root in PowerShell:
+
+```powershell
+# 1. Create the virtual environment and install backend runtime + test dependencies
+py -m venv backend\.venv
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-test.txt
+
+# 2. Run the automated backend test suite
+backend\.venv\Scripts\python.exe -m pytest backend\tests\test_telemetry_backend.py -v
+
+# 3. Start the backend in default simulated mode (127.0.0.1:8765)
+backend\.venv\Scripts\python.exe backend\run.py
+
+# Optional: Start the backend streaming the synthetic CSV recording by default
+$env:TELEMETRY_RECORDING = "focus-bench-synthetic.csv"
+backend\.venv\Scripts\python.exe backend\run.py
+
+# To switch back to simulated mode in the same PowerShell session:
+Remove-Item Env:TELEMETRY_RECORDING -ErrorAction SilentlyContinue
+```
+
+In a second PowerShell window, verify `/health` and stream the synthetic recording over WebSocket:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8765/health
+
+# Or connect the dashboard to a specific recording without restarting the backend:
+# ws://127.0.0.1:8765/ws/telemetry?recording=focus-bench-synthetic.csv&rate=1.0&loop=true
+```
+
 Without `?source=websocket`, the first visit uses the browser simulator. Later visits retain the last manually selected source and endpoint in the local browser profile. An external connection failure **never changes the source to simulation**. The source query parameter can explicitly select `websocket`, `simulator`, `recorded`, or `ws-loopback`, including when saved preferences differ.
 
 An HTTPS-hosted preview may block insecure local WebSockets or local-network access. Run the dashboard locally over HTTP for offline Pi testing; the Python server is not deployed by publishing the web app.
