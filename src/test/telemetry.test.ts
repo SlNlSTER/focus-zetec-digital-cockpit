@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { EcoBoostSimulator } from "@/telemetry/simulator";
 import {
+  detectCsvDelimiter,
+  detectTimestampConfig,
   mapRecordedRowToFrame,
   parseRecordingText,
   DEFAULT_MISSING_TOKENS,
@@ -306,6 +308,112 @@ describe("Telemetry reliability", () => {
     const sigTs = row1.signalTimestamps as Record<string, number>;
     expect(sigTs["coolantTempC"]).toBe((row1.timestamp as number) - 1000);
     expect(DEFAULT_MISSING_TOKENS).toContain("NA");
+  });
+  it("auto-detects comma and semicolon FORScan CSVs with unit headers, relative_ms timestamps, and preserves missing values", () => {
+    const forscanSemi = [
+      "\uFEFFtime(ms);RPM(1/min);VSS(km/h);ECT(°C);MAP(kPa);BARO(kPa);LOAD_PCT(%);VPWR(V);",
+      "0;820;0.0;88.5;;101.2;21.4;14.3;",
+      "250;2150;48.2;89.0;132.4;101.2;;14.2;",
+      "500;;52.0;NA;138.0;101.1;44.0;-;",
+    ].join("\n");
+
+    const parsedSemi = parseRecordingText(forscanSemi, "csv");
+    expect(parsedSemi.delimiter).toBe(";");
+    expect(parsedSemi.columns).toEqual([
+      "time(ms)",
+      "RPM(1/min)",
+      "VSS(km/h)",
+      "ECT(°C)",
+      "MAP(kPa)",
+      "BARO(kPa)",
+      "LOAD_PCT(%)",
+      "VPWR(V)",
+    ]);
+    expect(detectTimestampConfig(parsedSemi.columns)).toEqual({
+      timestampColumn: "time(ms)",
+      timestampFormat: "relative_ms",
+    });
+
+    const forscanComma = [
+      "time(ms),RPM(1/min),VSS(km/h),ECT(°C)",
+      "0,850,0.0,87.0",
+      "200,1900,32.2,",
+    ].join("\n");
+    expect(detectCsvDelimiter(forscanComma.split("\n"))).toBe(",");
+    const parsedComma = parseRecordingText(forscanComma, "csv");
+    expect(parsedComma.delimiter).toBe(",");
+    expect(parsedComma.columns).toEqual(["time(ms)", "RPM(1/min)", "VSS(km/h)", "ECT(°C)"]);
+
+    // Even if missingTokens omits "", empty CSV cells must remain null (missing), never 0
+    const config = {
+      sourceId: "forscan-bench",
+      timestampColumn: "time(ms)",
+      timestampFormat: "relative_ms" as const,
+      missingTokens: ["NA", "-"],
+      rules: [
+        { target: "rpm", column: "RPM(1/min)", unit: "raw" as const },
+        { target: "speedMph", column: "VSS(km/h)", unit: "kmh" as const },
+        { target: "coolantTempC", column: "ECT(°C)", unit: "raw" as const },
+        { target: "intakeMapKpa", column: "MAP(kPa)", unit: "raw" as const },
+        { target: "barometricPressureKpa", column: "BARO(kPa)", unit: "raw" as const },
+        { target: "engineLoadPct", column: "LOAD_PCT(%)", unit: "raw" as const },
+        { target: "controlModuleVoltageV", column: "VPWR(V)", unit: "raw" as const },
+      ],
+    };
+
+    // Row 0: real 0.0 speed preserved, empty MAP(kPa) stays missing (null, not 0)
+    const frame0 = mapRecordedRowToFrame(parsedSemi.rows[0]!, config, 1, now, now);
+    const proc0 = processTelemetryFrame(
+      frame0,
+      createEmptyProcessedTelemetry("recorded", "connected", now),
+      now,
+      "recorded",
+      "connected",
+    );
+    expect(proc0.dataOrigin).toBe("recorded");
+    expect(proc0.rpm.value).toBe(820);
+    expect(proc0.speedMph.value).toBe(0);
+    expect(proc0.intakeMapKpa.value).toBeNull();
+    expect(proc0.intakeMapKpa.status).toBe("missing");
+
+    // Row 2: empty RPM, NA ECT, and "-" VPWR all stay missing (never 0)
+    const frame2 = mapRecordedRowToFrame(parsedSemi.rows[2]!, config, 2, now + 500, now);
+    const proc2 = processTelemetryFrame(
+      frame2,
+      proc0,
+      now + 500,
+      "recorded",
+      "connected",
+    );
+    expect(proc2.rpm.value).toBeNull();
+    expect(proc2.rpm.status).toBe("missing");
+    expect(proc2.coolantTempC.value).toBeNull();
+    expect(proc2.coolantTempC.status).toBe("missing");
+    expect(proc2.controlModuleVoltageV.value).toBeNull();
+    expect(proc2.controlModuleVoltageV.status).toBe("missing");
+    expect(proc2.speedMph.value).toBeCloseTo(32.31, 1);
+
+    // Independent relative_ms timestamp calculation
+    const indConfig = {
+      ...config,
+      rules: [
+        {
+          target: "coolantTempC",
+          column: "ECT(°C)",
+          unit: "raw" as const,
+          timestampColumn: "ect_time(ms)",
+        },
+      ],
+    };
+    const indFrame = mapRecordedRowToFrame(
+      { "time(ms)": "1500", "ECT(°C)": "91.0", "ect_time(ms)": "1000" },
+      indConfig,
+      3,
+      now + 1500,
+      now,
+    );
+    const indTs = indFrame.signalTimestamps as Record<string, number>;
+    expect(indTs["coolantTempC"]).toBe((indFrame.timestamp as number) - 500);
   });
   it("does not switch to simulation after a backend crash", () => {
     const crashed = refreshTelemetryStaleness(process(frame()), now + 11000, "disconnected");

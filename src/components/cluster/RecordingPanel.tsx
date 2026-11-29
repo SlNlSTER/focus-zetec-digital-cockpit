@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Upload, Play, Pause, RotateCcw, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTelemetry } from "@/telemetry/provider";
@@ -24,14 +24,23 @@ const UNITS: UnitConversion[] = [
   "mpg_us_to_uk",
   "l_per_100km_to_mpg_uk",
 ];
-const TS_FORMATS: TimestampFormat[] = ["epoch_ms", "epoch_sec", "relative_sec", "iso8601"];
+const TS_FORMATS: TimestampFormat[] = [
+  "epoch_ms",
+  "epoch_sec",
+  "relative_ms",
+  "relative_sec",
+  "iso8601",
+];
 
 export function RecordingPanel() {
   const {
     source,
     setSource,
     recordingName,
+    recordingFormat,
+    recordingDelimiter,
     recordingColumns,
+    recordingPreviewRows,
     recordingFrameIndex,
     recordingFrameCount,
     recordingPlaying,
@@ -54,6 +63,24 @@ export function RecordingPanel() {
     column: recordingColumns[0] ?? "speedMph",
     unit: "raw",
   });
+
+  useEffect(() => {
+    if (recordingColumns.length === 0) return;
+    setNewRule((prev) => {
+      if (recordingColumns.includes(prev.column)) return prev;
+      const preferred =
+        recordingColumns.find((col) => col !== mappingConfig.timestampColumn) ??
+        recordingColumns[0]!;
+      return { ...prev, column: preferred };
+    });
+  }, [recordingColumns, mappingConfig.timestampColumn]);
+
+  const matchingRuleCount = mappingConfig.rules.filter((r) =>
+    recordingColumns.includes(r.column),
+  ).length;
+  const noActiveCsvRules = recordingFormat === "csv" && mappingConfig.rules.length === 0;
+  const unmatchedCsvRules =
+    recordingFormat === "csv" && mappingConfig.rules.length > 0 && matchingRuleCount === 0;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -126,6 +153,32 @@ export function RecordingPanel() {
         {recordingError && <div className="text-destructive text-[11px]">{recordingError}</div>}
       </section>
 
+      {/* Clear mapping error when CSV has no active or matching rules */}
+      {noActiveCsvRules && (
+        <div
+          role="alert"
+          className="p-2.5 rounded-md bg-destructive/15 border border-destructive/50 text-destructive text-[11px] leading-snug"
+        >
+          <div className="font-semibold">No active signal mapping rules</div>
+          <div>
+            Map at least one parsed CSV column below to populate cluster signals. Until rules are
+            added, all signals remain missing.
+          </div>
+        </div>
+      )}
+      {unmatchedCsvRules && (
+        <div
+          role="alert"
+          className="p-2.5 rounded-md bg-destructive/15 border border-destructive/50 text-destructive text-[11px] leading-snug"
+        >
+          <div className="font-semibold">No mapping rules match this CSV</div>
+          <div>
+            None of the {mappingConfig.rules.length} active rule(s) match the parsed columns in{" "}
+            {recordingName}. Select columns from the dropdown below.
+          </div>
+        </div>
+      )}
+
       {/* Playback Controls */}
       <section className="p-2.5 rounded-lg bg-secondary/40 border border-border space-y-2">
         <div className="flex items-center justify-between cluster-mono text-[11px]">
@@ -183,6 +236,63 @@ export function RecordingPanel() {
         </label>
       </section>
 
+      {/* Imported Data Preview (first 5 rows) */}
+      {recordingColumns.length > 0 && recordingPreviewRows.length > 0 && (
+        <section className="space-y-1.5 border-t border-border pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+              Row Preview (First {recordingPreviewRows.length} of {recordingFrameCount})
+            </h3>
+            <span className="cluster-mono text-[10px] text-muted-foreground">
+              {recordingFormat === "csv"
+                ? `CSV (${recordingDelimiter === ";" ? "semicolon ;" : "comma ,"}) · ${recordingColumns.length} cols`
+                : `JSON · ${recordingColumns.length} keys`}
+            </span>
+          </div>
+          <div className="overflow-x-auto rounded border border-border bg-background/60">
+            <table className="w-full text-left border-collapse cluster-mono text-[10px]">
+              <thead>
+                <tr className="border-b border-border bg-secondary/50 text-muted-foreground">
+                  <th className="px-1.5 py-1 font-semibold whitespace-nowrap">#</th>
+                  {recordingColumns.map((col) => (
+                    <th key={col} className="px-1.5 py-1 font-semibold whitespace-nowrap">
+                      {col}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {recordingPreviewRows.map((row, rowIdx) => (
+                  <tr key={rowIdx} className="border-b border-border/40 last:border-b-0">
+                    <td className="px-1.5 py-1 text-muted-foreground">{rowIdx + 1}</td>
+                    {recordingColumns.map((col) => {
+                      const raw = row[col];
+                      const text =
+                        raw === null || raw === undefined
+                          ? ""
+                          : typeof raw === "object"
+                            ? JSON.stringify(raw)
+                            : String(raw).trim();
+                      return (
+                        <td
+                          key={col}
+                          className={`px-1.5 py-1 whitespace-nowrap max-w-[140px] truncate ${
+                            text === "" ? "text-muted-foreground/60 italic" : "text-foreground"
+                          }`}
+                          title={text || "Missing"}
+                        >
+                          {text === "" ? "—" : text}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* Signal Mapping Configuration */}
       <section className="space-y-2 border-t border-border pt-3">
         <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
@@ -217,14 +327,25 @@ export function RecordingPanel() {
           </label>
           <label className="space-y-1">
             <span className="text-[10px] text-muted-foreground">Timestamp Column</span>
-            <input
-              type="text"
+            <select
+              aria-label="Timestamp Column"
               value={mappingConfig.timestampColumn}
               onChange={(e) =>
                 updateMappingConfig({ ...mappingConfig, timestampColumn: e.target.value })
               }
               className="w-full px-2 py-1 rounded bg-background border border-input cluster-mono text-[11px]"
-            />
+            >
+              {!recordingColumns.includes(mappingConfig.timestampColumn) && (
+                <option value={mappingConfig.timestampColumn}>
+                  {mappingConfig.timestampColumn}
+                </option>
+              )}
+              {recordingColumns.map((col) => (
+                <option key={col} value={col}>
+                  {col}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="space-y-1">
             <span className="text-[10px] text-muted-foreground">Missing Tokens (CSV)</span>
@@ -249,6 +370,7 @@ export function RecordingPanel() {
           </div>
           <div className="grid grid-cols-2 gap-1.5">
             <select
+              aria-label="Target signal"
               value={newRule.target}
               onChange={(e) => setNewRule({ ...newRule, target: e.target.value })}
               className="px-1.5 py-1 rounded bg-background border border-input text-[11px]"
@@ -257,14 +379,24 @@ export function RecordingPanel() {
                 <option key={s.key} value={s.key}>{s.key}</option>
               ))}
             </select>
-            <input
-              type="text"
-              placeholder="Source column"
+            <select
+              aria-label="Source column"
               value={newRule.column}
               onChange={(e) => setNewRule({ ...newRule, column: e.target.value })}
               className="px-1.5 py-1 rounded bg-background border border-input cluster-mono text-[11px]"
-            />
+            >
+              {recordingColumns.length === 0 ? (
+                <option value="">No columns parsed</option>
+              ) : (
+                recordingColumns.map((col) => (
+                  <option key={col} value={col}>
+                    {col}
+                  </option>
+                ))
+              )}
+            </select>
             <select
+              aria-label="Unit conversion"
               value={newRule.unit}
               onChange={(e) => setNewRule({ ...newRule, unit: e.target.value as UnitConversion })}
               className="px-1.5 py-1 rounded bg-background border border-input cluster-mono text-[11px]"
@@ -273,9 +405,8 @@ export function RecordingPanel() {
                 <option key={u} value={u}>{u}</option>
               ))}
             </select>
-            <input
-              type="text"
-              placeholder="Ind. timestamp col (opt)"
+            <select
+              aria-label="Independent timestamp column"
               value={newRule.timestampColumn ?? ""}
               onChange={(e) =>
                 setNewRule((prev) => {
@@ -289,7 +420,14 @@ export function RecordingPanel() {
                 })
               }
               className="px-1.5 py-1 rounded bg-background border border-input cluster-mono text-[11px]"
-            />
+            >
+              <option value="">Frame timestamp</option>
+              {recordingColumns.map((col) => (
+                <option key={col} value={col}>
+                  {col}
+                </option>
+              ))}
+            </select>
           </div>
           <Button
             variant="ghost"

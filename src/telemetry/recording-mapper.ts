@@ -1,7 +1,7 @@
 import { DOOR_KEYS, TRIP_KEYS, WARNING_KEYS, type RawTelemetryFrame } from "./types";
 import { ENUM_STALE_MS, NUMERIC_SIGNAL_SPECS } from "./validator";
 
-export type TimestampFormat = "epoch_ms" | "epoch_sec" | "relative_sec" | "iso8601";
+export type TimestampFormat = "epoch_ms" | "epoch_sec" | "relative_ms" | "relative_sec" | "iso8601";
 export type UnitConversion =
   | "raw"
   | "kmh"
@@ -35,6 +35,7 @@ export interface SignalMappingConfig {
 
 export interface ParsedRecording {
   format: "csv" | "json";
+  delimiter?: "," | ";";
   columns: string[];
   rows: Record<string, unknown>[];
 }
@@ -80,7 +81,65 @@ export function convertUnit(value: number, unit: UnitConversion): number {
   }
 }
 
-function parseCsvLine(line: string): string[] {
+function countUnquotedDelimiter(line: string, delimiter: "," | ";"): number {
+  let count = 0;
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function detectCsvDelimiter(lines: string[]): "," | ";" {
+  const sample = lines.slice(0, 6);
+  const header = sample[0] ?? "";
+  const headerSemi = countUnquotedDelimiter(header, ";");
+  const headerComma = countUnquotedDelimiter(header, ",");
+  if (headerSemi > headerComma && headerSemi > 0) return ";";
+  if (headerComma > headerSemi && headerComma > 0) return ",";
+
+  let totalSemi = 0;
+  let totalComma = 0;
+  for (const line of sample) {
+    totalSemi += countUnquotedDelimiter(line, ";");
+    totalComma += countUnquotedDelimiter(line, ",");
+  }
+  return totalSemi > totalComma ? ";" : ",";
+}
+
+export function detectTimestampConfig(
+  columns: string[],
+): { timestampColumn: string; timestampFormat: TimestampFormat } | null {
+  for (const col of columns) {
+    const normalized = col.trim().toLowerCase();
+    if (/^time\s*\(\s*ms\s*\)$/.test(normalized) || normalized === "t_ms" || normalized === "time_ms") {
+      return { timestampColumn: col, timestampFormat: "relative_ms" };
+    }
+  }
+  for (const col of columns) {
+    const normalized = col.trim().toLowerCase();
+    if (/^time\s*\(\s*s(ec)?\s*\)$/.test(normalized) || normalized === "t_sec" || normalized === "time_s" || normalized === "time_sec") {
+      return { timestampColumn: col, timestampFormat: "relative_sec" };
+    }
+  }
+  for (const col of columns) {
+    if (col.trim().toLowerCase() === "timestamp") {
+      return { timestampColumn: col, timestampFormat: "epoch_ms" };
+    }
+  }
+  return null;
+}
+
+function parseCsvLine(line: string, delimiter: "," | ";"): string[] {
   const cells: string[] = [];
   let current = "";
   let inQuotes = false;
@@ -93,7 +152,7 @@ function parseCsvLine(line: string): string[] {
       } else {
         inQuotes = !inQuotes;
       }
-    } else if (ch === "," && !inQuotes) {
+    } else if (ch === delimiter && !inQuotes) {
       cells.push(current.trim());
       current = "";
     } else {
@@ -105,7 +164,7 @@ function parseCsvLine(line: string): string[] {
 }
 
 export function parseRecordingText(text: string, formatHint?: "csv" | "json"): ParsedRecording {
-  const trimmed = text.trim();
+  const trimmed = text.replace(/^\uFEFF/, "").trim();
   if (!trimmed) throw new Error("Recording file is empty");
   const isJson = formatHint === "json" || trimmed.startsWith("{") || trimmed.startsWith("[");
   if (isJson) {
@@ -127,12 +186,23 @@ export function parseRecordingText(text: string, formatHint?: "csv" | "json"): P
 
   const lines = trimmed.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) throw new Error("CSV recording must have a header and at least one data row");
-  const header = parseCsvLine(lines[0] ?? "");
-  const rows = lines.slice(1).map((line) => {
-    const values = parseCsvLine(line);
+  const delimiter = detectCsvDelimiter(lines);
+  const rawHeader = parseCsvLine(lines[0] ?? "", delimiter);
+  const parsedValues = lines.slice(1).map((line) => parseCsvLine(line, delimiter));
+  // Drop trailing empty column caused by a trailing delimiter (common in FORScan exports)
+  let colCount = rawHeader.length;
+  while (
+    colCount > 1 &&
+    rawHeader[colCount - 1] === "" &&
+    parsedValues.every((vals) => (vals[colCount - 1] ?? "") === "")
+  ) {
+    colCount--;
+  }
+  const header = rawHeader.slice(0, colCount);
+  const rows = parsedValues.map((values) => {
     return Object.fromEntries(header.map((col, idx) => [col, values[idx] ?? ""]));
   });
-  return { format: "csv", columns: header, rows };
+  return { format: "csv", delimiter, columns: header, rows };
 }
 
 function lookupPath(row: Record<string, unknown>, path: string): unknown {
@@ -148,6 +218,17 @@ function lookupPath(row: Record<string, unknown>, path: string): unknown {
   return current;
 }
 
+function parseNumericValue(raw: unknown): number {
+  if (typeof raw === "number") return raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "") return Number.NaN;
+    const normalized = /^[+-]?\d+,\d+$/.test(trimmed) ? trimmed.replace(",", ".") : trimmed;
+    return Number(normalized);
+  }
+  return Number(raw);
+}
+
 function parseTimestampMs(raw: unknown, fmt: TimestampFormat, baseMs: number): number | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw === "string" && raw.trim() === "") return null;
@@ -156,9 +237,10 @@ function parseTimestampMs(raw: unknown, fmt: TimestampFormat, baseMs: number): n
     const ms = Date.parse(raw);
     return Number.isFinite(ms) ? Math.round(ms) : null;
   }
-  const num = typeof raw === "number" ? raw : Number(raw);
+  const num = parseNumericValue(raw);
   if (!Number.isFinite(num)) return null;
   if (fmt === "epoch_sec") return Math.round(num * 1000);
+  if (fmt === "relative_ms") return Math.round(baseMs + num);
   if (fmt === "relative_sec") return Math.round(baseMs + num * 1000);
   return Math.round(num);
 }
@@ -181,9 +263,16 @@ export function mapRecordedRowToFrame(
   nowMs: number,
   baseMs: number,
 ): RawTelemetryFrame {
-  const missingSet = new Set(config.missingTokens);
-  const isMissing = (val: unknown) =>
-    val === undefined || val === null || (typeof val === "string" && missingSet.has(val.trim()));
+  const missingSet = new Set(config.missingTokens.map((t) => t.trim()));
+  const isMissing = (val: unknown) => {
+    if (val === undefined || val === null) return true;
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (trimmed === "") return true;
+      return missingSet.has(trimmed);
+    }
+    return false;
+  };
   const providerId = `recorded:${config.sourceId.trim() || "imported-file"}`;
 
   // If no explicit rules are configured, treat row as canonical JSON telemetry frame
@@ -253,7 +342,7 @@ export function mapRecordedRowToFrame(
       } else if (ENUM_FIELDS.has(rule.target)) {
         value = String(raw).trim();
       } else {
-        const num = Number(raw);
+        const num = parseNumericValue(raw);
         if (Number.isFinite(num)) {
           const converted = convertUnit(num, rule.unit) * (rule.scale ?? 1) + (rule.offset ?? 0);
           const leaf = rule.target.split(".").pop() ?? rule.target;

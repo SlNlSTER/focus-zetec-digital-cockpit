@@ -27,7 +27,7 @@ from app.models import (
 from .base import TelemetryProvider
 
 DEFAULT_MISSING_TOKENS = frozenset({"", "null", "NULL", "None", "NA", "N/A", "NaN", "nan", "-"})
-TimestampFormat = Literal["epoch_ms", "epoch_sec", "relative_sec", "iso8601"]
+TimestampFormat = Literal["epoch_ms", "epoch_sec", "relative_ms", "relative_sec", "iso8601"]
 
 
 @dataclass(frozen=True)
@@ -87,6 +87,35 @@ def _lookup_path(row: dict[str, Any], path: str) -> Any:
     return current
 
 
+def _detect_csv_delimiter(text: str) -> str:
+    lines = [line for line in text.splitlines() if line.strip()][:6]
+    if not lines:
+        return ","
+    header = lines[0]
+    semi_header = header.count(";")
+    comma_header = header.count(",")
+    if semi_header > comma_header and semi_header > 0:
+        return ";"
+    if comma_header > semi_header and comma_header > 0:
+        return ","
+    total_semi = sum(line.count(";") for line in lines)
+    total_comma = sum(line.count(",") for line in lines)
+    return ";" if total_semi > total_comma else ","
+
+
+def _parse_float(raw: Any) -> float:
+    if isinstance(raw, str):
+        trimmed = raw.strip()
+        if "," in trimmed and "." not in trimmed:
+            candidate = trimmed.replace(",", ".", 1)
+            try:
+                return float(candidate)
+            except ValueError:
+                pass
+        return float(trimmed)
+    return float(raw)
+
+
 def _parse_timestamp_ms(raw: Any, fmt: TimestampFormat, base_ms: int) -> int | None:
     if raw is None or (isinstance(raw, str) and raw.strip() == ""):
         return None
@@ -96,11 +125,13 @@ def _parse_timestamp_ms(raw: Any, fmt: TimestampFormat, base_ms: int) -> int | N
             return int(dt.timestamp() * 1000)
         return None
     try:
-        num = float(raw)
+        num = _parse_float(raw)
     except (TypeError, ValueError):
         return None
     if fmt == "epoch_sec":
         return int(round(num * 1000.0))
+    if fmt == "relative_ms":
+        return base_ms + int(round(num))
     if fmt == "relative_sec":
         return base_ms + int(round(num * 1000.0))
     return int(round(num))
@@ -143,8 +174,18 @@ class RecordedTelemetryProvider(TelemetryProvider):
     def from_csv_text(
         cls, text: str, mapping: SignalMappingConfig | None = None, *, loop: bool = True
     ) -> RecordedTelemetryProvider:
-        reader = csv.DictReader(io.StringIO(text.strip()))
-        return cls(list(reader), mapping, loop=loop)
+        cleaned = text.lstrip("\ufeff").strip()
+        delimiter = _detect_csv_delimiter(cleaned)
+        reader = csv.DictReader(io.StringIO(cleaned), delimiter=delimiter)
+        rows: list[dict[str, Any]] = []
+        for row in reader:
+            normalized_row = {
+                k.strip(): (v.strip() if isinstance(v, str) else v)
+                for k, v in row.items()
+                if k is not None and k.strip() != ""
+            }
+            rows.append(normalized_row)
+        return cls(rows, mapping, loop=loop)
 
     @classmethod
     def from_json_text(
@@ -189,8 +230,12 @@ class RecordedTelemetryProvider(TelemetryProvider):
     def _is_missing(self, raw: Any) -> bool:
         if raw is None:
             return True
-        if isinstance(raw, str) and raw.strip() in self._mapping.missing_tokens:
-            return True
+        if isinstance(raw, str):
+            stripped = raw.strip()
+            if stripped == "":
+                return True
+            if stripped in self._mapping.missing_tokens:
+                return True
         return False
 
     def _row_to_frame(self, row: dict[str, Any], now_ms: int) -> TelemetryFrame:
@@ -236,7 +281,7 @@ class RecordedTelemetryProvider(TelemetryProvider):
             elif rule.target in enum_fields:
                 val = str(raw).strip()
             else:
-                num = convert_unit(float(raw), rule.unit) * rule.scale + rule.offset
+                num = convert_unit(_parse_float(raw), rule.unit) * rule.scale + rule.offset
                 field_name = rule.target.split(".")[-1]
                 val = int(round(num)) if field_name in int_fields else round(num, 2)
 

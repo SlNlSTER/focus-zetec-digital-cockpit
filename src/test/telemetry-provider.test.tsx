@@ -1,6 +1,7 @@
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { type ReactNode } from "react";
+import { RecordingPanel } from "@/components/cluster/RecordingPanel";
 import { TelemetryProvider, useTelemetry } from "@/telemetry/provider";
 import { FakeWebSocket, latestSocket } from "./fake-websocket";
 
@@ -116,5 +117,90 @@ describe("Bench isolation and external recovery", () => {
     expect(result.current.telemetry.speedMph.value).toBe(20);
     expect(result.current.telemetry.lastSequence).toBe(1);
     expect(result.current.telemetry.warnings.abs).toBe(false);
+  });
+});
+
+describe("FORScan CSV importer UI and playback", () => {
+  const FORSCAN_CSV = [
+    "time(ms);RPM(1/min);VSS(km/h);ECT(°C);MAP(kPa)",
+    "0;840;0.0;86.5;",
+    "200;1620;24.0;87.0;112.5",
+    "400;2280;48.0;87.5;134.0",
+    "600;;56.0;NA;129.0",
+    "800;2600;64.0;88.0;140.2",
+    "1000;2750;70.0;88.5;144.0",
+  ].join("\n");
+
+  it("parses semicolon FORScan headers, previews first 5 rows, warns when unmapped, and maps live recorded signals", async () => {
+    function Harness() {
+      const { telemetry } = useTelemetry();
+      return (
+        <>
+          <div data-testid="origin">{telemetry.dataOrigin}</div>
+          <div data-testid="rpm">{telemetry.rpm.value ?? "null"}</div>
+          <div data-testid="rpm-status">{telemetry.rpm.status}</div>
+          <div data-testid="map">{telemetry.intakeMapKpa.value ?? "null"}</div>
+          <div data-testid="map-status">{telemetry.intakeMapKpa.status}</div>
+          <RecordingPanel />
+        </>
+      );
+    }
+
+    render(
+      <TelemetryProvider>
+        <Harness />
+      </TelemetryProvider>,
+    );
+
+    const fileInput = screen.getByLabelText("Import CSV or JSON Recording");
+    const file = new File([FORSCAN_CSV], "focus-forscan.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: async () => FORSCAN_CSV });
+
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [file] } });
+    });
+
+    // Clear error shown when no mapping rules are active
+    expect(screen.getByRole("alert")).toHaveTextContent(/No active signal mapping rules/i);
+
+    // Auto-detected relative_ms timestamp format and time(ms) column
+    expect(screen.getByLabelText("Timestamp Column")).toHaveValue("time(ms)");
+    expect(screen.getByDisplayValue("relative_ms")).toBeInTheDocument();
+
+    // Individually parsed column names appear in the Source column selector
+    const sourceSelect = screen.getByLabelText("Source column");
+    const optionTexts = within(sourceSelect)
+      .getAllByRole("option")
+      .map((opt) => opt.textContent);
+    expect(optionTexts).toEqual([
+      "time(ms)",
+      "RPM(1/min)",
+      "VSS(km/h)",
+      "ECT(°C)",
+      "MAP(kPa)",
+    ]);
+
+    // Preview shows first 5 of 6 rows (header + 5 body rows), with missing cell rendered as "—"
+    expect(screen.getByText(/Row Preview \(First 5 of 6\)/i)).toBeInTheDocument();
+    const previewTable = screen.getByRole("table");
+    const bodyRows = within(previewTable).getAllByRole("row").slice(1);
+    expect(bodyRows).toHaveLength(5);
+    expect(bodyRows[0]).toHaveTextContent("—");
+
+    // Add mapping rules for RPM(1/min) and MAP(kPa)
+    fireEvent.change(screen.getByLabelText("Target signal"), { target: { value: "rpm" } });
+    fireEvent.change(sourceSelect, { target: { value: "RPM(1/min)" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add Rule/i }));
+
+    fireEvent.change(screen.getByLabelText("Target signal"), { target: { value: "intakeMapKpa" } });
+    fireEvent.change(sourceSelect, { target: { value: "MAP(kPa)" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add Rule/i }));
+
+    // Error disappears once rules are active, RPM populates from row 0, and missing MAP stays null (not 0)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("origin")).toHaveTextContent("recorded");
+    expect(screen.getByTestId("rpm")).toHaveTextContent("840");
+    expect(screen.getByTestId("map")).toHaveTextContent("null");
+    expect(screen.getByTestId("map-status")).toHaveTextContent("missing");
   });
 });

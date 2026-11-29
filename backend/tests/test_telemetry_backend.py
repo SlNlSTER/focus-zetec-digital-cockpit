@@ -215,3 +215,37 @@ def test_recorded_json_never_labels_as_vehicle_and_streams_over_ws():
             assert frame["warnings"]["airbag"] is True
             assert frame["doors"]["boot"] is True
             assert len(frame["messages"]) >= 1
+
+
+def test_recorded_provider_forscan_semicolon_csv_and_relative_ms():
+    forscan_csv = (
+        "\ufefftime(ms);RPM(1/min);VSS(km/h);ECT(°C);MAP(kPa);ect_time(ms);\n"
+        "0;820;0.0;88.5;;0;\n"
+        "250;;48.2;89.0;132.4;100;\n"
+    )
+    cfg = SignalMappingConfig(
+        source_id="forscan-log",
+        timestamp_column="time(ms)",
+        timestamp_format="relative_ms",
+        missing_tokens=frozenset({"NA"}),
+        rules=(
+            SignalMappingRule("rpm", "RPM(1/min)", "raw"),
+            SignalMappingRule("speedMph", "VSS(km/h)", "kmh"),
+            SignalMappingRule("coolantTempC", "ECT(°C)", "raw", timestamp_column="ect_time(ms)"),
+            SignalMappingRule("intakeMapKpa", "MAP(kPa)", "raw"),
+        ),
+    )
+    provider = RecordedTelemetryProvider.from_csv_text(forscan_csv, cfg)
+    first = provider.sample(1 / 30, 1700000010000)
+    assert first.dataOrigin == "recorded"
+    assert first.rpm == 820
+    assert first.speedMph == 0.0
+    assert first.intakeMapKpa is None
+    assert first.signalValidity["intakeMapKpa"] == "missing"
+
+    second = provider.sample(1 / 30, 1700000010250)
+    assert second.rpm is None
+    assert second.signalValidity["rpm"] == "missing"
+    assert second.speedMph == pytest.approx(29.95, abs=0.05)
+    assert second.intakeMapKpa == pytest.approx(132.4, abs=0.1)
+    assert second.signalTimestamps["coolantTempC"] == second.timestamp - 150

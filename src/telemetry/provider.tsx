@@ -11,6 +11,7 @@ import {
 
 import { EcoBoostSimulator } from "./simulator";
 import {
+  detectTimestampConfig,
   mapRecordedRowToFrame,
   parseRecordingText,
   type ParsedRecording,
@@ -75,7 +76,10 @@ export interface TelemetryContextValue {
   resetTrip: (which: "tripA" | "tripB") => void;
   injectCustomFrame: (frame: RawTelemetryFrame) => void;
   recordingName: string;
+  recordingFormat: "csv" | "json";
+  recordingDelimiter: "," | ";" | null;
   recordingColumns: string[];
+  recordingPreviewRows: Record<string, unknown>[];
   recordingFrameIndex: number;
   recordingFrameCount: number;
   recordingPlaying: boolean;
@@ -399,10 +403,22 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
         recordingIndexRef.current = 0;
         recordingBaseMsRef.current = Date.now();
         setRecordingFrameIndex(0);
+        const detectedTs =
+          parsed.format === "csv" ? detectTimestampConfig(parsed.columns) : null;
+        const columnSet = new Set(parsed.columns);
         setMappingConfig((prev) => ({
           ...prev,
           sourceId: name.replace(/\.[^.]+$/, ""),
-          rules: parsed.format === "json" ? [] : prev.rules,
+          timestampColumn:
+            detectedTs?.timestampColumn ??
+            (parsed.format === "csv" && !columnSet.has(prev.timestampColumn)
+              ? (parsed.columns[0] ?? prev.timestampColumn)
+              : prev.timestampColumn),
+          timestampFormat: detectedTs?.timestampFormat ?? prev.timestampFormat,
+          rules:
+            parsed.format === "json"
+              ? []
+              : prev.rules.filter((rule) => columnSet.has(rule.column)),
         }));
       } catch (err) {
         setRecordingError(err instanceof Error ? err.message : "Failed to parse recording");
@@ -428,7 +444,11 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       connectionStateRef.current = "connected";
       telemetryRef.current = createEmptyProcessedTelemetry("recorded", "connected", Date.now());
       setTelemetry(telemetryRef.current);
-      setWsStatusMessage(`Offline recording playback: ${recordingName}`);
+      setWsStatusMessage(
+        parsedRecording.format === "csv" && mappingConfig.rules.length === 0
+          ? `CSV recording loaded (${recordingName}) — no active signal mapping rules`
+          : `Offline recording playback: ${recordingName}`,
+      );
       recordingBaseMsRef.current = Date.now();
 
       const emitCurrentRow = () => {
@@ -599,7 +619,10 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       resetTrip,
       injectCustomFrame,
       recordingName,
+      recordingFormat: parsedRecording.format,
+      recordingDelimiter: parsedRecording.delimiter ?? null,
       recordingColumns: parsedRecording.columns,
+      recordingPreviewRows: parsedRecording.rows.slice(0, 5),
       recordingFrameIndex,
       recordingFrameCount: parsedRecording.rows.length,
       recordingPlaying,
@@ -643,7 +666,10 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       resetTrip,
       injectCustomFrame,
       recordingName,
+      parsedRecording.format,
+      parsedRecording.delimiter,
       parsedRecording.columns,
+      parsedRecording.rows,
       parsedRecording.rows.length,
       recordingFrameIndex,
       recordingPlaying,
