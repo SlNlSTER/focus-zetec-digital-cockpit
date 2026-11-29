@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { SignalValue } from "@/telemetry/types";
 import { describeArc, mapRange, polarToCartesian } from "./svg-gauge-utils";
+import { useSmoothedAngle } from "./useSmoothedAngle";
 
 interface BoostFuelGaugeProps {
   boostPsi: SignalValue<number>;
@@ -32,7 +33,10 @@ export const BoostFuelGauge = memo(function BoostFuelGauge({
   const isSweeping = sweepProgress !== null;
   const boostValid = isSweeping || (boostPsi.status === "valid" && boostPsi.value !== null);
   const displayBoost = isSweeping ? MIN_PSI + sweepProgress * (MAX_PSI - MIN_PSI) : (boostPsi.value ?? 0);
-  const boostAngle = mapRange(displayBoost, MIN_PSI, MAX_PSI, START_ANGLE, END_ANGLE);
+  const targetBoostAngle = boostValid
+    ? mapRange(displayBoost, MIN_PSI, MAX_PSI, START_ANGLE, END_ANGLE)
+    : ZERO_ANGLE;
+  const animatedBoostAngle = useSmoothedAngle(targetBoostAngle, isSweeping);
   const isHighBoost = boostValid && displayBoost >= 16;
 
   const fuelValid = isSweeping || (fuelLevelPct.status === "valid" && fuelLevelPct.value !== null);
@@ -43,51 +47,54 @@ export const BoostFuelGauge = memo(function BoostFuelGauge({
   const rangeValid = isSweeping || (rangeMiles.status === "valid" && rangeMiles.value !== null);
   const displayRange = isSweeping ? Math.round(sweepProgress * 420) : Math.round(rangeMiles.value ?? 0);
 
-  const ticks = [];
-  for (let i = 0; i <= 24; i += 1) {
-    const psi = MIN_PSI + i * 1.25;
-    const angle = mapRange(psi, MIN_PSI, MAX_PSI, START_ANGLE, END_ANGLE);
-    const isLabeled = i % 4 === 0; // -10, -5, 0, +5, +10, +15, +20
-    const isHalf = i % 2 === 0 && !isLabeled;
-    const outer = polarToCartesian(CX, CY, RADIUS, angle);
-    const inner = polarToCartesian(CX, CY, RADIUS - (isLabeled ? 22 : isHalf ? 14 : 9), angle);
-    const labelPos = isLabeled ? polarToCartesian(CX, CY, RADIUS - 44, angle) : null;
-    const inHighBoost = psi >= 16;
+  const ticks = useMemo(() => {
+    const items = [];
+    for (let i = 0; i <= 24; i += 1) {
+      const psi = MIN_PSI + i * 1.25;
+      const angle = mapRange(psi, MIN_PSI, MAX_PSI, START_ANGLE, END_ANGLE);
+      const isLabeled = i % 4 === 0; // -10, -5, 0, +5, +10, +15, +20
+      const isHalf = i % 2 === 0 && !isLabeled;
+      const outer = polarToCartesian(CX, CY, RADIUS, angle);
+      const inner = polarToCartesian(CX, CY, RADIUS - (isLabeled ? 22 : isHalf ? 14 : 9), angle);
+      const labelPos = isLabeled ? polarToCartesian(CX, CY, RADIUS - 44, angle) : null;
+      const inHighBoost = psi >= 16;
 
-    ticks.push(
-      <g key={psi}>
-        <line
-          x1={outer.x}
-          y1={outer.y}
-          x2={inner.x}
-          y2={inner.y}
-          stroke={
-            inHighBoost
-              ? "var(--cluster-danger)"
-              : psi === 0
-                ? "var(--cluster-secondary)"
-                : isLabeled
-                  ? "var(--cluster-fg)"
-                  : "var(--cluster-muted)"
-          }
-          strokeWidth={isLabeled ? 2.8 : 1.4}
-          strokeLinecap="round"
-        />
-        {labelPos && (
-          <text
-            x={labelPos.x}
-            y={labelPos.y}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill={inHighBoost ? "var(--cluster-danger)" : psi < 0 ? "var(--cluster-muted)" : "var(--cluster-fg)"}
-            className="cluster-numeral text-[19px] font-bold select-none"
-          >
-            {psi > 0 ? `+${psi}` : psi}
-          </text>
-        )}
-      </g>,
-    );
-  }
+      items.push(
+        <g key={psi}>
+          <line
+            x1={outer.x}
+            y1={outer.y}
+            x2={inner.x}
+            y2={inner.y}
+            stroke={
+              inHighBoost
+                ? "var(--cluster-danger)"
+                : psi === 0
+                  ? "var(--cluster-secondary)"
+                  : isLabeled
+                    ? "var(--cluster-fg)"
+                    : "var(--cluster-muted)"
+            }
+            strokeWidth={isLabeled ? 2.8 : 1.4}
+            strokeLinecap="round"
+          />
+          {labelPos && (
+            <text
+              x={labelPos.x}
+              y={labelPos.y}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fill={inHighBoost ? "var(--cluster-danger)" : psi < 0 ? "var(--cluster-muted)" : "var(--cluster-fg)"}
+              className="cluster-numeral text-[19px] font-bold select-none"
+            >
+              {psi > 0 ? `+${psi}` : psi}
+            </text>
+          )}
+        </g>,
+      );
+    }
+    return items;
+  }, []);
 
   return (
     <div className="relative flex items-center justify-center w-[540px] h-[540px] select-none">
@@ -138,24 +145,24 @@ export const BoostFuelGauge = memo(function BoostFuelGauge({
         />
 
         {/* Active boost/vacuum arc originating from 0 PSI */}
-        {boostValid && Math.abs(boostAngle - ZERO_ANGLE) > 0.5 && (
+        {boostValid && Math.abs(animatedBoostAngle - ZERO_ANGLE) > 0.5 && (
           <path
             d={
-              displayBoost >= 0
-                ? describeArc(CX, CY, RADIUS - 8, ZERO_ANGLE, boostAngle)
-                : describeArc(CX, CY, RADIUS - 8, boostAngle, ZERO_ANGLE)
+              animatedBoostAngle >= ZERO_ANGLE
+                ? describeArc(CX, CY, RADIUS - 8, ZERO_ANGLE, animatedBoostAngle)
+                : describeArc(CX, CY, RADIUS - 8, animatedBoostAngle, ZERO_ANGLE)
             }
             fill="none"
             stroke={
               isHighBoost
                 ? "var(--cluster-danger)"
-                : displayBoost >= 0
+                : animatedBoostAngle >= ZERO_ANGLE
                   ? "var(--cluster-accent)"
                   : "var(--cluster-secondary)"
             }
-            strokeOpacity={displayBoost >= 0 ? 1 : 0.65}
+            strokeOpacity={animatedBoostAngle >= ZERO_ANGLE ? 1 : 0.65}
             strokeWidth="12"
-            className={displayBoost >= 0 ? "cluster-accent-glow" : undefined}
+            className={animatedBoostAngle >= ZERO_ANGLE ? "cluster-accent-glow" : undefined}
           />
         )}
 
@@ -173,15 +180,24 @@ export const BoostFuelGauge = memo(function BoostFuelGauge({
         </text>
 
         {/* Needle */}
-        <g
-          transform={`rotate(${boostValid ? boostAngle : ZERO_ANGLE} ${CX} ${CY})`}
-          opacity={boostValid ? 1 : 0.25}
-        >
-          <polygon
-            points={`${CX - 5},${CY + 24} ${CX + 5},${CY + 24} ${CX + 2},${CY - RADIUS + 28} ${CX - 2},${CY - RADIUS + 28}`}
-            fill={isHighBoost ? "var(--cluster-danger)" : "var(--cluster-accent)"}
-            className="cluster-accent-glow"
-          />
+        <g transform={`translate(${CX}, ${CY})`}>
+          <g
+            data-testid="boost-needle"
+            data-angle={animatedBoostAngle.toFixed(2)}
+            style={{
+              transform: `rotate(${animatedBoostAngle.toFixed(2)}deg)`,
+              transformOrigin: "0px 0px",
+              transformBox: "view-box",
+              willChange: "transform",
+            }}
+            opacity={boostValid ? 1 : 0.25}
+          >
+            <polygon
+              points={`-5,24 5,24 2,${-RADIUS + 28} -2,${-RADIUS + 28}`}
+              fill={isHighBoost ? "var(--cluster-danger)" : "var(--cluster-accent)"}
+              className="cluster-accent-glow"
+            />
+          </g>
         </g>
 
         {/* Center hub */}

@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { SignalValue } from "@/telemetry/types";
 import { describeArc, mapRange, polarToCartesian } from "./svg-gauge-utils";
+import { useSmoothedAngle } from "./useSmoothedAngle";
 
 interface TachometerGaugeProps {
   rpm: SignalValue<number>;
@@ -28,7 +29,10 @@ export const TachometerGauge = memo(function TachometerGauge({
   const isSweeping = sweepProgress !== null;
   const rpmValid = isSweeping || (rpm.status === "valid" && rpm.value !== null);
   const displayRpm = isSweeping ? sweepProgress * MAX_RPM : (rpm.value ?? 0);
-  const rpmAngle = mapRange(displayRpm, 0, MAX_RPM, START_ANGLE, END_ANGLE);
+  const targetRpmAngle = rpmValid
+    ? mapRange(displayRpm, 0, MAX_RPM, START_ANGLE, END_ANGLE)
+    : START_ANGLE;
+  const animatedRpmAngle = useSmoothedAngle(targetRpmAngle, isSweeping);
   const redlineStartAngle = mapRange(REDLINE_RPM, 0, MAX_RPM, START_ANGLE, END_ANGLE);
   const isRedline = rpmValid && displayRpm >= REDLINE_RPM;
 
@@ -37,49 +41,52 @@ export const TachometerGauge = memo(function TachometerGauge({
   const coolantAngle = mapRange(displayCoolant, 50, 130, COOLANT_START, COOLANT_END);
   const coolantHot = coolantValid && displayCoolant >= 112;
 
-  const ticks = [];
-  for (let i = 0; i <= 28; i += 1) {
-    const value = i * 250;
-    const angle = mapRange(value, 0, MAX_RPM, START_ANGLE, END_ANGLE);
-    const isMajor = i % 4 === 0;
-    const isHalf = i % 2 === 0 && !isMajor;
-    const outer = polarToCartesian(CX, CY, RADIUS, angle);
-    const inner = polarToCartesian(CX, CY, RADIUS - (isMajor ? 22 : isHalf ? 14 : 9), angle);
-    const labelPos = isMajor ? polarToCartesian(CX, CY, RADIUS - 44, angle) : null;
-    const inRedline = value >= REDLINE_RPM;
+  const ticks = useMemo(() => {
+    const items = [];
+    for (let i = 0; i <= 28; i += 1) {
+      const value = i * 250;
+      const angle = mapRange(value, 0, MAX_RPM, START_ANGLE, END_ANGLE);
+      const isMajor = i % 4 === 0;
+      const isHalf = i % 2 === 0 && !isMajor;
+      const outer = polarToCartesian(CX, CY, RADIUS, angle);
+      const inner = polarToCartesian(CX, CY, RADIUS - (isMajor ? 22 : isHalf ? 14 : 9), angle);
+      const labelPos = isMajor ? polarToCartesian(CX, CY, RADIUS - 44, angle) : null;
+      const inRedline = value >= REDLINE_RPM;
 
-    ticks.push(
-      <g key={i}>
-        <line
-          x1={outer.x}
-          y1={outer.y}
-          x2={inner.x}
-          y2={inner.y}
-          stroke={
-            inRedline
-              ? "var(--cluster-danger)"
-              : isMajor
-                ? "var(--cluster-fg)"
-                : "var(--cluster-muted)"
-          }
-          strokeWidth={isMajor ? 3 : isHalf ? 1.8 : 1.1}
-          strokeLinecap="round"
-        />
-        {labelPos && (
-          <text
-            x={labelPos.x}
-            y={labelPos.y}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fill={inRedline ? "var(--cluster-danger)" : "var(--cluster-fg)"}
-            className="cluster-numeral text-[24px] font-bold select-none"
-          >
-            {value / 1000}
-          </text>
-        )}
-      </g>,
-    );
-  }
+      items.push(
+        <g key={i}>
+          <line
+            x1={outer.x}
+            y1={outer.y}
+            x2={inner.x}
+            y2={inner.y}
+            stroke={
+              inRedline
+                ? "var(--cluster-danger)"
+                : isMajor
+                  ? "var(--cluster-fg)"
+                  : "var(--cluster-muted)"
+            }
+            strokeWidth={isMajor ? 3 : isHalf ? 1.8 : 1.1}
+            strokeLinecap="round"
+          />
+          {labelPos && (
+            <text
+              x={labelPos.x}
+              y={labelPos.y}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fill={inRedline ? "var(--cluster-danger)" : "var(--cluster-fg)"}
+              className="cluster-numeral text-[24px] font-bold select-none"
+            >
+              {value / 1000}
+            </text>
+          )}
+        </g>,
+      );
+    }
+    return items;
+  }, []);
 
   return (
     <div className="relative flex items-center justify-center w-[540px] h-[540px] select-none">
@@ -136,9 +143,9 @@ export const TachometerGauge = memo(function TachometerGauge({
         />
 
         {/* Live RPM active arc */}
-        {rpmValid && displayRpm > 40 && (
+        {rpmValid && animatedRpmAngle > START_ANGLE + 1.5 && (
           <path
-            d={describeArc(CX, CY, RADIUS - 8, START_ANGLE, rpmAngle)}
+            d={describeArc(CX, CY, RADIUS - 8, START_ANGLE, animatedRpmAngle)}
             fill="none"
             stroke={isRedline ? "var(--cluster-danger)" : "var(--cluster-accent)"}
             strokeWidth="12"
@@ -161,15 +168,24 @@ export const TachometerGauge = memo(function TachometerGauge({
         </text>
 
         {/* Needle */}
-        <g
-          transform={`rotate(${rpmValid ? rpmAngle : START_ANGLE} ${CX} ${CY})`}
-          opacity={rpmValid ? 1 : 0.25}
-        >
-          <polygon
-            points={`${CX - 5},${CY + 24} ${CX + 5},${CY + 24} ${CX + 2},${CY - RADIUS + 28} ${CX - 2},${CY - RADIUS + 28}`}
-            fill={isRedline ? "var(--cluster-danger)" : "url(#tach-needle)"}
-            className="cluster-accent-glow"
-          />
+        <g transform={`translate(${CX}, ${CY})`}>
+          <g
+            data-testid="rpm-needle"
+            data-angle={animatedRpmAngle.toFixed(2)}
+            style={{
+              transform: `rotate(${animatedRpmAngle.toFixed(2)}deg)`,
+              transformOrigin: "0px 0px",
+              transformBox: "view-box",
+              willChange: "transform",
+            }}
+            opacity={rpmValid ? 1 : 0.25}
+          >
+            <polygon
+              points={`-5,24 5,24 2,${-RADIUS + 28} -2,${-RADIUS + 28}`}
+              fill={isRedline ? "var(--cluster-danger)" : "url(#tach-needle)"}
+              className="cluster-accent-glow"
+            />
+          </g>
         </g>
 
         {/* Center hub */}
