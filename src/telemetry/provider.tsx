@@ -11,9 +11,11 @@ import {
 
 import { EcoBoostSimulator } from "./simulator";
 import {
+  autoMapColumns,
   detectTimestampConfig,
   mapRecordedRowToFrame,
   parseRecordingText,
+  type AutoMapResult,
   type ParsedRecording,
   type SignalMappingConfig,
 } from "./recording-mapper";
@@ -87,9 +89,11 @@ export interface TelemetryContextValue {
   recordingRate: number;
   recordingError: string | null;
   mappingConfig: SignalMappingConfig;
+  autoMapSummary: AutoMapResult | null;
   selectSyntheticRecording: (id: string) => void;
   loadRecordingText: (name: string, text: string, formatHint?: "csv" | "json") => void;
   updateMappingConfig: (next: SignalMappingConfig) => void;
+  autoMapRecordingColumns: () => AutoMapResult;
   setRecordingPlaying: (playing: boolean) => void;
   setRecordingLoop: (loop: boolean) => void;
   setRecordingRate: (rate: number) => void;
@@ -127,6 +131,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
   const [recordingLoop, setRecordingLoop] = useState(true);
   const [recordingRate, setRecordingRate] = useState(1);
   const [recordingError, setRecordingError] = useState<string | null>(null);
+  const [autoMapSummary, setAutoMapSummary] = useState<AutoMapResult | null>(null);
   const recordingIndexRef = useRef(0);
   const recordingSeqRef = useRef(0);
   const recordingBaseMsRef = useRef(0);
@@ -385,6 +390,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       setMappingConfig(preset.mapping);
       setRecordingName(preset.name);
       setRecordingError(null);
+      setAutoMapSummary(null);
       recordingIndexRef.current = 0;
       recordingBaseMsRef.current = Date.now();
       setRecordingFrameIndex(0);
@@ -403,9 +409,12 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
         recordingIndexRef.current = 0;
         recordingBaseMsRef.current = Date.now();
         setRecordingFrameIndex(0);
+        const auto = parsed.format === "csv" ? autoMapColumns(parsed.columns) : null;
         const detectedTs =
-          parsed.format === "csv" ? detectTimestampConfig(parsed.columns) : null;
+          auto?.timestampConfig ??
+          (parsed.format === "csv" ? detectTimestampConfig(parsed.columns) : null);
         const columnSet = new Set(parsed.columns);
+        setAutoMapSummary(auto);
         setMappingConfig((prev) => ({
           ...prev,
           sourceId: name.replace(/\.[^.]+$/, ""),
@@ -418,7 +427,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
           rules:
             parsed.format === "json"
               ? []
-              : prev.rules.filter((rule) => columnSet.has(rule.column)),
+              : (auto?.rules ?? []),
         }));
       } catch (err) {
         setRecordingError(err instanceof Error ? err.message : "Failed to parse recording");
@@ -433,6 +442,23 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     recordingBaseMsRef.current = Date.now();
     setRecordingFrameIndex(0);
   }, []);
+
+  const autoMapRecordingColumns = useCallback((): AutoMapResult => {
+    const auto = autoMapColumns(parsedRecording.columns);
+    setAutoMapSummary(auto);
+    if (parsedRecording.format === "csv") {
+      setMappingConfig((prev) => ({
+        ...prev,
+        timestampColumn: auto.timestampConfig?.timestampColumn ?? prev.timestampColumn,
+        timestampFormat: auto.timestampConfig?.timestampFormat ?? prev.timestampFormat,
+        rules: auto.rules,
+      }));
+      recordingIndexRef.current = 0;
+      recordingBaseMsRef.current = Date.now();
+      setRecordingFrameIndex(0);
+    }
+    return auto;
+  }, [parsedRecording.columns, parsedRecording.format]);
 
   // Main 60 FPS telemetry loop for Simulator & Offline WS Loopback, plus staleness watchdog for live WS
   useEffect(() => {
@@ -630,9 +656,11 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       recordingRate,
       recordingError,
       mappingConfig,
+      autoMapSummary,
       selectSyntheticRecording,
       loadRecordingText,
       updateMappingConfig,
+      autoMapRecordingColumns,
       setRecordingPlaying,
       setRecordingLoop,
       setRecordingRate,
@@ -677,9 +705,11 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       recordingRate,
       recordingError,
       mappingConfig,
+      autoMapSummary,
       selectSyntheticRecording,
       loadRecordingText,
       updateMappingConfig,
+      autoMapRecordingColumns,
       restartRecording,
     ],
   );

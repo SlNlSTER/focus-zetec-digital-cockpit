@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Upload, Play, Pause, RotateCcw, Plus, Trash2 } from "lucide-react";
+import { Upload, Play, Pause, RotateCcw, Plus, Trash2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTelemetry } from "@/telemetry/provider";
 import type {
@@ -48,9 +48,11 @@ export function RecordingPanel() {
     recordingRate,
     recordingError,
     mappingConfig,
+    autoMapSummary,
     selectSyntheticRecording,
     loadRecordingText,
     updateMappingConfig,
+    autoMapRecordingColumns,
     setRecordingPlaying,
     setRecordingLoop,
     setRecordingRate,
@@ -295,9 +297,38 @@ export function RecordingPanel() {
 
       {/* Signal Mapping Configuration */}
       <section className="space-y-2 border-t border-border pt-3">
-        <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
-          Signal Mapping Configuration
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold uppercase tracking-wider text-muted-foreground">
+            Signal Mapping Configuration
+          </h3>
+          {recordingFormat === "csv" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              onClick={() => autoMapRecordingColumns()}
+              className="px-2 py-1 h-auto rounded bg-secondary hover:bg-secondary/80 border border-border text-[10px] font-semibold inline-flex items-center gap-1"
+            >
+              <Sparkles className="w-3 h-3" />
+              Auto Map Columns
+            </Button>
+          )}
+        </div>
+        {recordingFormat === "csv" && autoMapSummary && (
+          <div
+            data-testid="auto-map-summary"
+            className="p-2 rounded bg-primary/10 border border-primary/30 text-[10px] space-y-0.5 leading-snug"
+          >
+            <div className="font-semibold text-foreground">
+              Auto-mapped {autoMapSummary.rules.length} signal column(s) for review
+            </div>
+            {autoMapSummary.unmatchedColumns.length > 0 && (
+              <div className="text-muted-foreground">
+                Unrecognised (left missing): {autoMapSummary.unmatchedColumns.join(", ")}
+              </div>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <label className="space-y-1">
             <span className="text-[10px] text-muted-foreground">Source ID</span>

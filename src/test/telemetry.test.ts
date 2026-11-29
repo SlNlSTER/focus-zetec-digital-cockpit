@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EcoBoostSimulator } from "@/telemetry/simulator";
 import {
+  autoMapColumns,
   detectCsvDelimiter,
   detectTimestampConfig,
   mapRecordedRowToFrame,
@@ -414,6 +415,87 @@ describe("Telemetry reliability", () => {
     );
     const indTs = indFrame.signalTimestamps as Record<string, number>;
     expect(indTs["coolantTempC"]).toBe((indFrame.timestamp as number) - 500);
+  });
+  it("auto-maps recognised FORScan columns and units while leaving unrecognised signals missing", () => {
+    const columns = [
+      "time(ms)",
+      "PCM.RPM(1/min)",
+      "VSS(km/h)",
+      "ECT(°F)",
+      "MAP(bar)",
+      "BARO(kPa)",
+      "LOAD_PCT(%)",
+      "TP(%)",
+      "VPWR(mV)",
+      "FLI(%)",
+      "DTE(km)",
+      "AAT(°C)",
+      "CUSTOM_UNRECOGNISED(raw)",
+    ];
+    const auto = autoMapColumns(columns);
+    expect(auto.timestampConfig).toEqual({
+      timestampColumn: "time(ms)",
+      timestampFormat: "relative_ms",
+    });
+    expect(auto.unmatchedColumns).toEqual(["CUSTOM_UNRECOGNISED(raw)"]);
+    expect(auto.rules).toEqual([
+      { target: "rpm", column: "PCM.RPM(1/min)", unit: "raw" },
+      { target: "speedMph", column: "VSS(km/h)", unit: "kmh" },
+      { target: "coolantTempC", column: "ECT(°F)", unit: "f_to_c" },
+      { target: "intakeMapKpa", column: "MAP(bar)", unit: "bar_to_kpa" },
+      { target: "barometricPressureKpa", column: "BARO(kPa)", unit: "raw" },
+      { target: "engineLoadPct", column: "LOAD_PCT(%)", unit: "raw" },
+      { target: "throttlePositionPct", column: "TP(%)", unit: "raw" },
+      { target: "controlModuleVoltageV", column: "VPWR(mV)", unit: "mv_to_v" },
+      { target: "fuelLevelPct", column: "FLI(%)", unit: "raw" },
+      { target: "rangeMiles", column: "DTE(km)", unit: "km_to_mi" },
+      { target: "outsideTempC", column: "AAT(°C)", unit: "raw" },
+    ]);
+
+    const mapped = mapRecordedRowToFrame(
+      {
+        "time(ms)": "0",
+        "PCM.RPM(1/min)": "2200",
+        "VSS(km/h)": "100",
+        "ECT(°F)": "194",
+        "MAP(bar)": "1.4",
+        "BARO(kPa)": "101.0",
+        "LOAD_PCT(%)": "52.5",
+        "TP(%)": "31.0",
+        "VPWR(mV)": "14200",
+        "FLI(%)": "65",
+        "DTE(km)": "400",
+        "AAT(°C)": "12.5",
+        "CUSTOM_UNRECOGNISED(raw)": "999",
+      },
+      {
+        sourceId: "forscan-auto",
+        timestampColumn: auto.timestampConfig!.timestampColumn,
+        timestampFormat: auto.timestampConfig!.timestampFormat,
+        missingTokens: DEFAULT_MISSING_TOKENS,
+        rules: auto.rules,
+      },
+      1,
+      now,
+      now,
+    );
+    const processed = processTelemetryFrame(
+      mapped,
+      createEmptyProcessedTelemetry("recorded", "connected", now),
+      now,
+      "recorded",
+      "connected",
+    );
+    expect(processed.dataOrigin).toBe("recorded");
+    expect(processed.rpm.value).toBe(2200);
+    expect(processed.speedMph.value).toBeCloseTo(62.14, 1);
+    expect(processed.coolantTempC.value).toBeCloseTo(90, 1);
+    expect(processed.intakeMapKpa.value).toBeCloseTo(140, 1);
+    expect(processed.controlModuleVoltageV.value).toBeCloseTo(14.2, 2);
+    expect(processed.rangeMiles.value).toBeCloseTo(249, 0);
+    // Unrecognised/unavailable signals remain missing
+    expect(processed.gear.status).toBe("missing");
+    expect(processed.warnings.checkEngine).toBeNull();
   });
   it("does not switch to simulation after a backend crash", () => {
     const crashed = refreshTelemetryStaleness(process(frame()), now + 11000, "disconnected");

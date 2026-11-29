@@ -40,6 +40,13 @@ export interface ParsedRecording {
   rows: Record<string, unknown>[];
 }
 
+export interface AutoMapResult {
+  rules: SignalMappingRule[];
+  matchedColumns: string[];
+  unmatchedColumns: string[];
+  timestampConfig: { timestampColumn: string; timestampFormat: TimestampFormat } | null;
+}
+
 export const DEFAULT_MISSING_TOKENS = ["", "null", "NULL", "None", "NA", "N/A", "NaN", "nan", "-"];
 
 const INT_FIELDS = new Set(["rpm", "rangeMiles", "avgSpeedMph", "driveTimeSec"]);
@@ -137,6 +144,154 @@ export function detectTimestampConfig(
     }
   }
   return null;
+}
+
+interface ParsedColumnHeader {
+  base: string;
+  unit: string;
+}
+
+function parseColumnHeader(column: string): ParsedColumnHeader {
+  const trimmed = column.trim();
+  const unitMatch = /\(([^)]+)\)\s*$/.exec(trimmed);
+  const rawUnit = unitMatch?.[1]?.trim().toLowerCase() ?? "";
+  const withoutUnit = unitMatch ? trimmed.slice(0, unitMatch.index).trim() : trimmed;
+  // Strip optional FORScan module prefix such as "PCM.", "IPC.", "BCM.", "ABS.", "RCM.", "PSCM."
+  const withoutModule = withoutUnit.replace(/^[a-z0-9_-]+\./i, "").trim();
+  const base = withoutModule.toLowerCase().replace(/[\s-]+/g, "_");
+  const unit = rawUnit.replace(/\s+/g, "");
+  return { base, unit };
+}
+
+function resolveUnit(target: string, base: string, unit: string): UnitConversion {
+  if (target === "speedMph") {
+    if (unit === "km/h" || unit === "kmh" || unit === "kph" || unit === "km/hr" || /_(kmh|kph)$/.test(base)) {
+      return "kmh";
+    }
+    return "raw";
+  }
+  if (target === "intakeMapKpa" || target === "barometricPressureKpa") {
+    if (unit === "bar" || /_bar$/.test(base)) return "bar_to_kpa";
+    if (unit === "psi" || /_psi$/.test(base)) return "psi_to_kpa";
+    return "raw";
+  }
+  if (target === "boostPsi") {
+    if (unit === "kpa" || /_kpa$/.test(base)) return "kpa_to_psi";
+    if (unit === "bar" || /_bar$/.test(base)) return "bar_to_psi";
+    return "raw";
+  }
+  if (target === "coolantTempC" || target === "outsideTempC") {
+    if (unit === "°f" || unit === "f" || unit === "degf" || /_f$/.test(base)) return "f_to_c";
+    return "raw";
+  }
+  if (
+    target === "rangeMiles" ||
+    target === "trip.odometerMiles" ||
+    target === "trip.tripAMiles" ||
+    target === "trip.tripBMiles"
+  ) {
+    if (unit === "km" || /_km$/.test(base)) return "km_to_mi";
+    return "raw";
+  }
+  if (target === "controlModuleVoltageV") {
+    if (unit === "mv" || /_mv$/.test(base)) return "mv_to_v";
+    return "raw";
+  }
+  if (target === "engineLoadPct" || target === "throttlePositionPct" || target === "fuelLevelPct") {
+    if (unit === "ratio" || /_ratio$/.test(base)) return "ratio_to_pct";
+    return "raw";
+  }
+  if (target === "trip.avgMpg" || target === "trip.instantMpg") {
+    if (unit === "l/100km" || unit === "l/100" || /l_per_100km/.test(base)) {
+      return "l_per_100km_to_mpg_uk";
+    }
+    if (unit === "mpg(us)" || unit === "usmpg" || /mpg_us/.test(base)) {
+      return "mpg_us_to_uk";
+    }
+    return "raw";
+  }
+  return "raw";
+}
+
+const FORSCAN_COLUMN_MATCHERS: ReadonlyArray<{ target: string; pattern: RegExp }> = [
+  { target: "rpm", pattern: /^(rpm|eng_rpm|engine_rpm|engine_speed|tach)$/ },
+  { target: "speedMph", pattern: /^(vss|veh_speed|veh_speed_kmh|veh_speed_mph|vehicle_speed|speed|speed_kmh|speed_mph|speedmph)$/ },
+  { target: "coolantTempC", pattern: /^(ect|ect_c|ect_f|coolant|coolant_temp|coolant_temp_c|coolant_c|coolant_f|coolanttempc|eng_coolant_temp)$/ },
+  { target: "intakeMapKpa", pattern: /^(map|map_kpa|map_bar|map_psi|intake_map|intake_map_kpa|intakemapkpa|manifold_abs_pressure)$/ },
+  { target: "barometricPressureKpa", pattern: /^(baro|baro_kpa|baro_bar|baro_psi|barometric_pressure|barometricpressurekpa|atm_press)$/ },
+  { target: "boostPsi", pattern: /^(boost|boost_psi|boost_bar|boost_kpa|boostpsi|turbo_boost|tcbp)$/ },
+  { target: "engineLoadPct", pattern: /^(load|load_pct|calc_load|eng_load|eng_load_pct|eng_load_ratio|engine_load|engine_load_pct|engineloadpct)$/ },
+  { target: "throttlePositionPct", pattern: /^(tp|tp_rel|tp_b|tps|throttle|throttle_pos|throttle_pct|throttle_position|throttlepositionpct|etc_act)$/ },
+  { target: "controlModuleVoltageV", pattern: /^(vpwr|vbatt|batt_v|battery_v|ecu_v|ecu_mv|cm_volt|control_module_voltage|controlmodulevoltagev)$/ },
+  { target: "fuelLevelPct", pattern: /^(fli|fuel_lvl|fuel_level|fuel_pct|fuel_level_pct|fuellevelpct)$/ },
+  { target: "rangeMiles", pattern: /^(dte|range|range_km|range_mi|range_miles|rangemiles|dist_empty|dist_to_empty)$/ },
+  { target: "outsideTempC", pattern: /^(aat|amb_temp|amb_temp_c|amb_temp_f|ambient_temp|outside_temp|outside_temp_c|outsidetempc)$/ },
+  { target: "gear", pattern: /^(gear|gear_pos|gear_cmd|cur_gear|trans_gear|selected_gear)$/ },
+  { target: "ignitionStatus", pattern: /^(ign|ign_state|ign_status|ign_sw|ignition|ignition_status|ignitionstatus)$/ },
+  { target: "headlightStatus", pattern: /^(lights|headlight|headlights|headlight_status|headlightstatus)$/ },
+  { target: "cruiseControlStatus", pattern: /^(cruise|cruise_status|cruise_control|cruise_control_status|cruisecontrolstatus)$/ },
+  { target: "autoStartStopStatus", pattern: /^(start_stop|auto_start_stop|start_stop_status|autostartstopstatus)$/ },
+  { target: "warnings.checkEngine", pattern: /^(mil|mil_status|check_engine|cel)$/ },
+  { target: "warnings.oilPressure", pattern: /^(oil_press_warn|oil_lamp|oil_pressure_warn)$/ },
+  { target: "warnings.battery", pattern: /^(batt_warn|chg_lamp|battery_warn)$/ },
+  { target: "warnings.coolantTemp", pattern: /^(ect_warn|coolant_warn|coolant_overtemp)$/ },
+  { target: "warnings.abs", pattern: /^(abs_warn|abs_lamp|abs_fault)$/ },
+  { target: "warnings.tractionControl", pattern: /^(esc_warn|tcs_warn|traction_warn)$/ },
+  { target: "warnings.tpms", pattern: /^(tpms_warn|tpms_lamp)$/ },
+  { target: "warnings.seatbelt", pattern: /^(seatbelt|belt_warn|seatbelt_warn)$/ },
+  { target: "warnings.parkingBrake", pattern: /^(park_brake|pbrake|handbrake|parking_brake)$/ },
+  { target: "warnings.lowFuel", pattern: /^(low_fuel|low_fuel_warn)$/ },
+  { target: "warnings.highBeam", pattern: /^(high_beam|main_beam)$/ },
+  { target: "warnings.frontFog", pattern: /^(front_fog|fog_front)$/ },
+  { target: "warnings.rearFog", pattern: /^(rear_fog|fog_rear)$/ },
+  { target: "warnings.turnLeft", pattern: /^(turn_left|left_turn|ind_left)$/ },
+  { target: "warnings.turnRight", pattern: /^(turn_right|right_turn|ind_right)$/ },
+  { target: "warnings.airbag", pattern: /^(airbag|airbag_warn|srs_lamp|rcm_lamp)$/ },
+  { target: "warnings.brakeSystem", pattern: /^(brake_warn|brake_fault|brake_system)$/ },
+  { target: "warnings.powerSteering", pattern: /^(epas_warn|pscm_warn|power_steering)$/ },
+  { target: "warnings.powertrainMalfunction", pattern: /^(wrench|powertrain_fault|powertrain_malfunction)$/ },
+  { target: "doors.driver", pattern: /^(driver_door|door_driver|door_fl|door_drv)$/ },
+  { target: "doors.passenger", pattern: /^(passenger_door|pass_door|door_fr|door_pass)$/ },
+  { target: "doors.rearLeft", pattern: /^(rear_left_door|door_rl)$/ },
+  { target: "doors.rearRight", pattern: /^(rear_right_door|door_rr)$/ },
+  { target: "doors.boot", pattern: /^(boot|boot_ajar|tailgate|liftgate|door_boot)$/ },
+  { target: "trip.odometerMiles", pattern: /^(odo|odo_km|odo_mi|odometer|odometer_km|odometer_mi|odometermiles)$/ },
+  { target: "trip.tripAMiles", pattern: /^(trip_a|trip_a_km|trip_a_mi|tripamiles)$/ },
+  { target: "trip.tripBMiles", pattern: /^(trip_b|trip_b_km|trip_b_mi|tripbmiles)$/ },
+  { target: "trip.avgMpg", pattern: /^(avg_mpg|avg_fuel|avgmpg)$/ },
+  { target: "trip.instantMpg", pattern: /^(inst_mpg|instant_mpg|inst_fuel|instantmpg)$/ },
+  { target: "trip.avgSpeedMph", pattern: /^(avg_speed|avg_speed_mph|avgspeedmph)$/ },
+  { target: "trip.driveTimeSec", pattern: /^(drive_time|drive_time_sec|drivetimesec)$/ },
+];
+
+export function autoMapColumns(columns: string[]): AutoMapResult {
+  const timestampConfig = detectTimestampConfig(columns);
+  const tsColumn = timestampConfig?.timestampColumn ?? null;
+  const usedTargets = new Set<string>();
+  const rules: SignalMappingRule[] = [];
+  const matchedColumns: string[] = [];
+  const unmatchedColumns: string[] = [];
+
+  for (const col of columns) {
+    if (tsColumn && col === tsColumn) continue;
+    const { base, unit } = parseColumnHeader(col);
+    const match = FORSCAN_COLUMN_MATCHERS.find(
+      (entry) => !usedTargets.has(entry.target) && entry.pattern.test(base),
+    );
+    if (match) {
+      usedTargets.add(match.target);
+      rules.push({
+        target: match.target,
+        column: col,
+        unit: resolveUnit(match.target, base, unit),
+      });
+      matchedColumns.push(col);
+    } else {
+      unmatchedColumns.push(col);
+    }
+  }
+
+  return { rules, matchedColumns, unmatchedColumns, timestampConfig };
 }
 
 function parseCsvLine(line: string, delimiter: "," | ";"): string[] {

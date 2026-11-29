@@ -122,16 +122,16 @@ describe("Bench isolation and external recovery", () => {
 
 describe("FORScan CSV importer UI and playback", () => {
   const FORSCAN_CSV = [
-    "time(ms);RPM(1/min);VSS(km/h);ECT(°C);MAP(kPa)",
-    "0;840;0.0;86.5;",
-    "200;1620;24.0;87.0;112.5",
-    "400;2280;48.0;87.5;134.0",
-    "600;;56.0;NA;129.0",
-    "800;2600;64.0;88.0;140.2",
-    "1000;2750;70.0;88.5;144.0",
+    "time(ms);RPM(1/min);VSS(km/h);ECT(°C);MAP(kPa);CUSTOM_PID",
+    "0;840;0.0;86.5;;42",
+    "200;1620;24.0;87.0;112.5;43",
+    "400;2280;48.0;87.5;134.0;44",
+    "600;;56.0;NA;129.0;45",
+    "800;2600;64.0;88.0;140.2;46",
+    "1000;2750;70.0;88.5;144.0;47",
   ].join("\n");
 
-  it("parses semicolon FORScan headers, previews first 5 rows, warns when unmapped, and maps live recorded signals", async () => {
+  it("auto-maps recognised FORScan columns on import, shows review summary, and supports Auto Map Columns", async () => {
     function Harness() {
       const { telemetry } = useTelemetry();
       return (
@@ -141,6 +141,7 @@ describe("FORScan CSV importer UI and playback", () => {
           <div data-testid="rpm-status">{telemetry.rpm.status}</div>
           <div data-testid="map">{telemetry.intakeMapKpa.value ?? "null"}</div>
           <div data-testid="map-status">{telemetry.intakeMapKpa.status}</div>
+          <div data-testid="gear-status">{telemetry.gear.status}</div>
           <RecordingPanel />
         </>
       );
@@ -160,12 +161,16 @@ describe("FORScan CSV importer UI and playback", () => {
       fireEvent.change(fileInput, { target: { files: [file] } });
     });
 
-    // Clear error shown when no mapping rules are active
-    expect(screen.getByRole("alert")).toHaveTextContent(/No active signal mapping rules/i);
-
     // Auto-detected relative_ms timestamp format and time(ms) column
     expect(screen.getByLabelText("Timestamp Column")).toHaveValue("time(ms)");
     expect(screen.getByDisplayValue("relative_ms")).toBeInTheDocument();
+
+    // Automatically generated mappings shown for review; unrecognised column listed
+    expect(screen.getByTestId("auto-map-summary")).toHaveTextContent(
+      /Auto-mapped 4 signal column\(s\) for review/i,
+    );
+    expect(screen.getByTestId("auto-map-summary")).toHaveTextContent(/CUSTOM_PID/);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Individually parsed column names appear in the Source column selector
     const sourceSelect = screen.getByLabelText("Source column");
@@ -178,6 +183,7 @@ describe("FORScan CSV importer UI and playback", () => {
       "VSS(km/h)",
       "ECT(°C)",
       "MAP(kPa)",
+      "CUSTOM_PID",
     ]);
 
     // Preview shows first 5 of 6 rows (header + 5 body rows), with missing cell rendered as "—"
@@ -187,20 +193,40 @@ describe("FORScan CSV importer UI and playback", () => {
     expect(bodyRows).toHaveLength(5);
     expect(bodyRows[0]).toHaveTextContent("—");
 
-    // Add mapping rules for RPM(1/min) and MAP(kPa)
-    fireEvent.change(screen.getByLabelText("Target signal"), { target: { value: "rpm" } });
-    fireEvent.change(sourceSelect, { target: { value: "RPM(1/min)" } });
-    fireEvent.click(screen.getByRole("button", { name: /Add Rule/i }));
-
-    fireEvent.change(screen.getByLabelText("Target signal"), { target: { value: "intakeMapKpa" } });
-    fireEvent.change(sourceSelect, { target: { value: "MAP(kPa)" } });
-    fireEvent.click(screen.getByRole("button", { name: /Add Rule/i }));
-
-    // Error disappears once rules are active, RPM populates from row 0, and missing MAP stays null (not 0)
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // Auto-mapped playback populates RPM from row 0, preserves missing MAP as null, leaves unavailable gear missing
     expect(screen.getByTestId("origin")).toHaveTextContent("recorded");
     expect(screen.getByTestId("rpm")).toHaveTextContent("840");
     expect(screen.getByTestId("map")).toHaveTextContent("null");
     expect(screen.getByTestId("map-status")).toHaveTextContent("missing");
+    expect(screen.getByTestId("gear-status")).toHaveTextContent("missing");
+
+    // Removing all rules triggers the clear missing-rules alert; Auto Map Columns restores them
+    for (const target of ["rpm", "speedMph", "coolantTempC", "intakeMapKpa"]) {
+      fireEvent.click(screen.getByRole("button", { name: `Remove mapping ${target}` }));
+    }
+    expect(screen.getByRole("alert")).toHaveTextContent(/No active signal mapping rules/i);
+
+    fireEvent.click(screen.getByRole("button", { name: /Auto Map Columns/i }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("rpm")).toHaveTextContent("840");
+  });
+
+  it("shows no-active-rules error when importing a CSV with only unrecognised columns", async () => {
+    const unknownCsv = "time(ms);FOO_1;BAR_2\n0;10;20\n200;11;21";
+    render(
+      <TelemetryProvider>
+        <RecordingPanel />
+      </TelemetryProvider>,
+    );
+    const fileInput = screen.getByLabelText("Import CSV or JSON Recording");
+    const file = new File([unknownCsv], "unknown-log.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: async () => unknownCsv });
+
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [file] } });
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/No active signal mapping rules/i);
+    expect(screen.getByTestId("auto-map-summary")).toHaveTextContent(/FOO_1, BAR_2/);
   });
 });
