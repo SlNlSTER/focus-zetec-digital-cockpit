@@ -360,7 +360,7 @@ export function parseRecordingText(text: string, formatHint?: "csv" | "json"): P
   return { format: "csv", delimiter, columns: header, rows };
 }
 
-function lookupPath(row: Record<string, unknown>, path: string): unknown {
+export function lookupPath(row: Record<string, unknown>, path: string): unknown {
   if (path in row) return row[path];
   let current: unknown = row;
   for (const part of path.split(".")) {
@@ -384,7 +384,7 @@ function parseNumericValue(raw: unknown): number {
   return Number(raw);
 }
 
-function parseTimestampMs(raw: unknown, fmt: TimestampFormat, baseMs: number): number | null {
+export function parseTimestampMs(raw: unknown, fmt: TimestampFormat, baseMs: number): number | null {
   if (raw === undefined || raw === null) return null;
   if (typeof raw === "string" && raw.trim() === "") return null;
   if (fmt === "iso8601") {

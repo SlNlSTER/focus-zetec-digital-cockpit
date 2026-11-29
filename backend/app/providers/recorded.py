@@ -7,6 +7,7 @@ timestamps, missing-value token handling, and explicit source identification.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 import csv
 import io
 import json
@@ -160,19 +161,65 @@ class RecordedTelemetryProvider(TelemetryProvider):
         mapping: SignalMappingConfig | None = None,
         *,
         loop: bool = True,
+        playback_rate: float = 1.0,
     ) -> None:
         if not rows:
             raise ValueError("Recording contains no rows")
         self._rows = rows
         self._mapping = mapping or SignalMappingConfig()
         self._loop = loop
+        self._playback_rate = max(0.25, playback_rate)
         self._index = 0
         self._sequence = 0
         self._base_ms = 0
+        self._last_now_ms: int | None = None
+        self._elapsed_ms = 0.0
+        self._offsets_ms, self._duration_ms, self._loop_cycle_ms = self._build_timeline()
+
+    def _build_timeline(self) -> tuple[list[float], float, float]:
+        cfg = self._mapping
+        parsed: list[int | None] = []
+        for row in self._rows:
+            raw = _lookup_path(row, cfg.timestamp_column)
+            if raw is None and "timestamp" in row:
+                parsed.append(_parse_timestamp_ms(row["timestamp"], "epoch_ms", 0))
+            else:
+                parsed.append(_parse_timestamp_ms(raw, cfg.timestamp_format, 0))
+
+        first_valid = next((v for v in parsed if v is not None), None)
+        if first_valid is None:
+            offsets = [float(i * 1000) for i in range(len(self._rows))]
+            duration = offsets[-1] if offsets else 0.0
+            return offsets, duration, duration + 1000.0
+
+        offsets = [0.0]
+        prev = 0.0
+        pos_sum = 0.0
+        pos_count = 0
+        for raw in parsed[1:]:
+            if raw is None:
+                offsets.append(prev)
+                continue
+            mono = max(prev, float(raw - first_valid))
+            delta = mono - prev
+            if delta > 0:
+                pos_sum += delta
+                pos_count += 1
+            offsets.append(mono)
+            prev = mono
+        duration = offsets[-1] if offsets else 0.0
+        avg_step = (pos_sum / pos_count) if pos_count > 0 else 1000.0
+        tail_step = min(1000.0, max(30.0, avg_step))
+        return offsets, duration, duration + tail_step
 
     @classmethod
     def from_csv_text(
-        cls, text: str, mapping: SignalMappingConfig | None = None, *, loop: bool = True
+        cls,
+        text: str,
+        mapping: SignalMappingConfig | None = None,
+        *,
+        loop: bool = True,
+        playback_rate: float = 1.0,
     ) -> RecordedTelemetryProvider:
         cleaned = text.lstrip("\ufeff").strip()
         delimiter = _detect_csv_delimiter(cleaned)
@@ -185,26 +232,36 @@ class RecordedTelemetryProvider(TelemetryProvider):
                 if k is not None and k.strip() != ""
             }
             rows.append(normalized_row)
-        return cls(rows, mapping, loop=loop)
+        return cls(rows, mapping, loop=loop, playback_rate=playback_rate)
 
     @classmethod
     def from_json_text(
-        cls, text: str, mapping: SignalMappingConfig | None = None, *, loop: bool = True
+        cls,
+        text: str,
+        mapping: SignalMappingConfig | None = None,
+        *,
+        loop: bool = True,
+        playback_rate: float = 1.0,
     ) -> RecordedTelemetryProvider:
         payload = json.loads(text)
         rows = payload["frames"] if isinstance(payload, dict) and "frames" in payload else payload
         if not isinstance(rows, list):
             raise ValueError("JSON recording must be an array or an object with a 'frames' array")
-        return cls(rows, mapping, loop=loop)
+        return cls(rows, mapping, loop=loop, playback_rate=playback_rate)
 
     @classmethod
     def from_file(
-        cls, path: Path, mapping: SignalMappingConfig | None = None, *, loop: bool = True
+        cls,
+        path: Path,
+        mapping: SignalMappingConfig | None = None,
+        *,
+        loop: bool = True,
+        playback_rate: float = 1.0,
     ) -> RecordedTelemetryProvider:
         content = path.read_text(encoding="utf-8")
         if path.suffix.lower() == ".csv":
-            return cls.from_csv_text(content, mapping, loop=loop)
-        return cls.from_json_text(content, mapping, loop=loop)
+            return cls.from_csv_text(content, mapping, loop=loop, playback_rate=playback_rate)
+        return cls.from_json_text(content, mapping, loop=loop, playback_rate=playback_rate)
 
     @property
     def provider_id(self) -> str:
@@ -215,14 +272,25 @@ class RecordedTelemetryProvider(TelemetryProvider):
         return "recorded"
 
     def sample(self, dt_sec: float, now_ms: int) -> TelemetryFrame:
-        _ = dt_sec
         if self._base_ms == 0:
             self._base_ms = now_ms
+            self._last_now_ms = now_ms
+            self._elapsed_ms = 0.0
+        else:
+            wall_dt_ms = max(0.0, dt_sec * 1000.0)
+            if self._last_now_ms is not None and now_ms > self._last_now_ms:
+                wall_dt_ms = max(wall_dt_ms, float(now_ms - self._last_now_ms))
+            self._last_now_ms = now_ms
+            self._elapsed_ms += wall_dt_ms * self._playback_rate
+            if self._loop and self._loop_cycle_ms > 0 and self._elapsed_ms >= self._loop_cycle_ms:
+                self._elapsed_ms = self._elapsed_ms % self._loop_cycle_ms
+                self._base_ms = now_ms
+            elif not self._loop and self._elapsed_ms >= self._duration_ms:
+                self._elapsed_ms = self._duration_ms
+
+        lookup_ms = min(self._elapsed_ms, self._duration_ms)
+        self._index = max(0, bisect_right(self._offsets_ms, lookup_ms) - 1)
         row = self._rows[self._index]
-        if self._index + 1 < len(self._rows):
-            self._index += 1
-        elif self._loop:
-            self._index = 0
         self._sequence += 1
 
         return self._row_to_frame(row, now_ms)

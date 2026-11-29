@@ -249,3 +249,26 @@ def test_recorded_provider_forscan_semicolon_csv_and_relative_ms():
     assert second.speedMph == pytest.approx(29.95, abs=0.05)
     assert second.intakeMapKpa == pytest.approx(132.4, abs=0.1)
     assert second.signalTimestamps["coolantTempC"] == second.timestamp - 150
+
+
+def test_recorded_provider_respects_relative_ms_duration_at_1x_and_2x():
+    rows = [{"time(ms)": str(i * 30), "RPM(1/min)": str(850 + i)} for i in range(2872)]
+    cfg = SignalMappingConfig(
+        source_id="forscan-86s",
+        timestamp_column="time(ms)",
+        timestamp_format="relative_ms",
+        rules=(SignalMappingRule("rpm", "RPM(1/min)", "raw"),),
+    )
+
+    p1x = RecordedTelemetryProvider(rows, cfg, loop=False, playback_rate=1.0)
+    f_start = p1x.sample(0.0, 1700000000000)
+    f_mid = p1x.sample(43.0, 1700000043000)
+    f_end = p1x.sample(44.0, 1700000087000)
+    assert f_start.rpm == 850
+    assert 2250 <= (f_mid.rpm or 0) <= 2320
+    assert f_end.rpm == 850 + 2871
+
+    p2x = RecordedTelemetryProvider(rows, cfg, loop=False, playback_rate=2.0)
+    p2x.sample(0.0, 1700000000000)
+    f_2x_end = p2x.sample(43.1, 1700000043100)
+    assert f_2x_end.rpm == 850 + 2871

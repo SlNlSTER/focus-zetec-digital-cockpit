@@ -7,6 +7,7 @@ import type {
   TimestampFormat,
   UnitConversion,
 } from "@/telemetry/recording-mapper";
+import { formatPlaybackTime } from "@/telemetry/recording-playback";
 import { SIGNAL_CATALOG } from "@/telemetry/signal-catalog";
 import { SYNTHETIC_RECORDINGS } from "@/telemetry/synthetic-recordings";
 
@@ -43,6 +44,9 @@ export function RecordingPanel() {
     recordingPreviewRows,
     recordingFrameIndex,
     recordingFrameCount,
+    recordingElapsedMs,
+    recordingDurationMs,
+    recordingEffectiveRate,
     recordingPlaying,
     recordingLoop,
     recordingRate,
@@ -187,6 +191,18 @@ export function RecordingPanel() {
           <span className="truncate font-semibold">{recordingName}</span>
           <span>
             Frame {recordingFrameIndex + 1}/{recordingFrameCount}
+          </span>
+        </div>
+        <div
+          data-testid="recording-timing"
+          className="flex items-center justify-between cluster-mono text-[10px] text-muted-foreground"
+        >
+          <span>
+            {formatPlaybackTime(recordingElapsedMs)} / {formatPlaybackTime(recordingDurationMs)}
+          </span>
+          <span>
+            Rate:{" "}
+            {recordingEffectiveRate > 0 ? `${recordingEffectiveRate.toFixed(1)}x` : "0.0x (Paused)"}
           </span>
         </div>
         <div className="flex items-center gap-1.5">

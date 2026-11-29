@@ -19,6 +19,11 @@ import {
   type ParsedRecording,
   type SignalMappingConfig,
 } from "./recording-mapper";
+import {
+  advancePlaybackClock,
+  buildRecordingTimeline,
+  findFrameIndexAtElapsed,
+} from "./recording-playback";
 import { SYNTHETIC_RECORDINGS } from "./synthetic-recordings";
 import {
   type ClusterTheme,
@@ -84,6 +89,9 @@ export interface TelemetryContextValue {
   recordingPreviewRows: Record<string, unknown>[];
   recordingFrameIndex: number;
   recordingFrameCount: number;
+  recordingElapsedMs: number;
+  recordingDurationMs: number;
+  recordingEffectiveRate: number;
   recordingPlaying: boolean;
   recordingLoop: boolean;
   recordingRate: number;
@@ -127,14 +135,32 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
   );
   const [mappingConfig, setMappingConfig] = useState<SignalMappingConfig>(defaultPreset.mapping);
   const [recordingFrameIndex, setRecordingFrameIndex] = useState(0);
+  const [recordingElapsedMs, setRecordingElapsedMs] = useState(0);
   const [recordingPlaying, setRecordingPlaying] = useState(true);
   const [recordingLoop, setRecordingLoop] = useState(true);
   const [recordingRate, setRecordingRate] = useState(1);
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [autoMapSummary, setAutoMapSummary] = useState<AutoMapResult | null>(null);
-  const recordingIndexRef = useRef(0);
+  const [recordingRestartNonce, setRecordingRestartNonce] = useState(0);
+  const recordingPlayingRef = useRef(true);
+  const recordingLoopRef = useRef(true);
+  const recordingRateRef = useRef(1);
   const recordingSeqRef = useRef(0);
   const recordingBaseMsRef = useRef(0);
+
+  recordingPlayingRef.current = recordingPlaying;
+  recordingLoopRef.current = recordingLoop;
+  recordingRateRef.current = recordingRate;
+
+  const recordingTimeline = useMemo(
+    () =>
+      buildRecordingTimeline(
+        parsedRecording.rows,
+        mappingConfig.timestampColumn,
+        mappingConfig.timestampFormat,
+      ),
+    [parsedRecording.rows, mappingConfig.timestampColumn, mappingConfig.timestampFormat],
+  );
 
   // Restore saved WebSocket endpoint after hydration (never during SSR)
   useEffect(() => {
@@ -376,9 +402,10 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
   );
 
   const restartRecording = useCallback(() => {
-    recordingIndexRef.current = 0;
     recordingBaseMsRef.current = Date.now();
     setRecordingFrameIndex(0);
+    setRecordingElapsedMs(0);
+    setRecordingRestartNonce((n) => n + 1);
   }, []);
 
   const selectSyntheticRecording = useCallback((id: string) => {
@@ -391,9 +418,9 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       setRecordingName(preset.name);
       setRecordingError(null);
       setAutoMapSummary(null);
-      recordingIndexRef.current = 0;
       recordingBaseMsRef.current = Date.now();
       setRecordingFrameIndex(0);
+      setRecordingElapsedMs(0);
     } catch (err) {
       setRecordingError(err instanceof Error ? err.message : "Failed to load preset");
     }
@@ -406,9 +433,9 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
         setParsedRecording(parsed);
         setRecordingName(name);
         setRecordingError(null);
-        recordingIndexRef.current = 0;
         recordingBaseMsRef.current = Date.now();
         setRecordingFrameIndex(0);
+        setRecordingElapsedMs(0);
         const auto = parsed.format === "csv" ? autoMapColumns(parsed.columns) : null;
         const detectedTs =
           auto?.timestampConfig ??
@@ -438,9 +465,9 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
 
   const updateMappingConfig = useCallback((next: SignalMappingConfig) => {
     setMappingConfig(next);
-    recordingIndexRef.current = 0;
     recordingBaseMsRef.current = Date.now();
     setRecordingFrameIndex(0);
+    setRecordingElapsedMs(0);
   }, []);
 
   const autoMapRecordingColumns = useCallback((): AutoMapResult => {
@@ -453,9 +480,9 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
         timestampFormat: auto.timestampConfig?.timestampFormat ?? prev.timestampFormat,
         rules: auto.rules,
       }));
-      recordingIndexRef.current = 0;
       recordingBaseMsRef.current = Date.now();
       setRecordingFrameIndex(0);
+      setRecordingElapsedMs(0);
     }
     return auto;
   }, [parsedRecording.columns, parsedRecording.format]);
@@ -477,10 +504,15 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       );
       recordingBaseMsRef.current = Date.now();
 
-      const emitCurrentRow = () => {
+      let elapsedMs = 0;
+      let emittedIndex = -1;
+      let lastUiElapsedBucket = -1;
+      let lastTickPerfMs: number | null = null;
+      let lastStaleCheckPerfMs = 0;
+
+      const emitRowAtIndex = (idx: number, currentElapsed: number) => {
         const rows = parsedRecording.rows;
         if (rows.length === 0) return;
-        const idx = recordingIndexRef.current;
         const row = rows[idx];
         if (!row) return;
         const now = Date.now();
@@ -493,32 +525,71 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
           recordingBaseMsRef.current,
         );
         ingestFrame(frame, "recorded");
+        emittedIndex = idx;
         setRecordingFrameIndex(idx);
-        if (recordingPlaying) {
-          if (idx + 1 < rows.length) {
-            recordingIndexRef.current = idx + 1;
-          } else if (recordingLoop) {
-            recordingIndexRef.current = 0;
-          }
+        const bucket = Math.floor(currentElapsed / 100);
+        if (bucket !== lastUiElapsedBucket) {
+          lastUiElapsedBucket = bucket;
+          setRecordingElapsedMs(currentElapsed);
         }
       };
 
-      emitCurrentRow();
-      const intervalMs = Math.max(150, Math.round(1000 / Math.max(0.25, recordingRate)));
-      const timer = setInterval(() => {
-        if (recordingPlaying) {
-          emitCurrentRow();
-        } else {
-          const refreshed = refreshTelemetryStaleness(
-            telemetryRef.current,
-            Date.now(),
-            connectionStateRef.current,
+      const initialIdx = findFrameIndexAtElapsed(recordingTimeline.offsets, 0);
+      emitRowAtIndex(initialIdx, 0);
+      setRecordingElapsedMs(0);
+
+      const tick = (nowPerf: number) => {
+        const prevPerf = lastTickPerfMs ?? nowPerf;
+        lastTickPerfMs = nowPerf;
+        const dtWallMs = Math.max(0, nowPerf - prevPerf);
+
+        if (recordingPlayingRef.current) {
+          lastStaleCheckPerfMs = nowPerf;
+          const next = advancePlaybackClock(
+            recordingTimeline,
+            elapsedMs,
+            dtWallMs,
+            recordingRateRef.current,
+            recordingLoopRef.current,
           );
-          telemetryRef.current = refreshed;
-          setTelemetry(refreshed);
+          elapsedMs = next.elapsedMs;
+
+          if (next.wrapped) {
+            recordingBaseMsRef.current = Date.now();
+          }
+
+          if (next.frameIndex !== emittedIndex || next.wrapped) {
+            emitRowAtIndex(next.frameIndex, elapsedMs);
+          } else {
+            const bucket = Math.floor(elapsedMs / 100);
+            if (bucket !== lastUiElapsedBucket) {
+              lastUiElapsedBucket = bucket;
+              setRecordingElapsedMs(elapsedMs);
+            }
+          }
+
+          if (next.finished && !recordingLoopRef.current) {
+            setRecordingElapsedMs(recordingTimeline.durationMs);
+            setRecordingPlaying(false);
+          }
+        } else {
+          if (nowPerf - lastStaleCheckPerfMs >= 250) {
+            lastStaleCheckPerfMs = nowPerf;
+            const refreshed = refreshTelemetryStaleness(
+              telemetryRef.current,
+              Date.now(),
+              connectionStateRef.current,
+            );
+            telemetryRef.current = refreshed;
+            setTelemetry(refreshed);
+          }
         }
-      }, intervalMs);
-      return () => clearInterval(timer);
+
+        rafId = requestAnimationFrame(tick);
+      };
+
+      rafId = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(rafId);
     }
 
     if (source === "simulator" || source === "ws-loopback") {
@@ -608,11 +679,10 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
     wsReconnectNonce,
     ingestFrame,
     parsedRecording,
+    recordingTimeline,
     mappingConfig,
-    recordingPlaying,
-    recordingLoop,
-    recordingRate,
     recordingName,
+    recordingRestartNonce,
   ]);
 
   const value = useMemo<TelemetryContextValue>(
@@ -651,6 +721,9 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       recordingPreviewRows: parsedRecording.rows.slice(0, 5),
       recordingFrameIndex,
       recordingFrameCount: parsedRecording.rows.length,
+      recordingElapsedMs,
+      recordingDurationMs: recordingTimeline.durationMs,
+      recordingEffectiveRate: recordingPlaying ? recordingRate : 0,
       recordingPlaying,
       recordingLoop,
       recordingRate,
@@ -700,6 +773,8 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       parsedRecording.rows,
       parsedRecording.rows.length,
       recordingFrameIndex,
+      recordingElapsedMs,
+      recordingTimeline.durationMs,
       recordingPlaying,
       recordingLoop,
       recordingRate,
