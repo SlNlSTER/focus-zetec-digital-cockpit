@@ -49,7 +49,32 @@ function ClusterBoostExclusionHarness() {
     <>
       <InstrumentCluster />
       <span data-testid="raw-boost-status">{telemetry.boostPsi.status}</span>
+      <span data-testid="raw-gear-status">{telemetry.gear.status}</span>
+      <span data-testid="raw-fault-count">{telemetry.faultCount}</span>
+      <span data-testid="raw-stale-count">{telemetry.staleCount}</span>
       <span data-testid="raw-missing-count">{telemetry.missingCount}</span>
+      {(["missing", "stale", "invalid"] as const).map((status) => (
+        <div key={status}>
+          <button
+            type="button"
+            onClick={() => {
+              setBenchTesting(true);
+              setFaultInjections({ gear: status, boostPsi: status });
+            }}
+          >
+            Inject Hidden {status}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBenchTesting(true);
+              setFaultInjections({ gear: status, boostPsi: status, rpm: status });
+            }}
+          >
+            Inject Hidden And Rpm {status}
+          </button>
+        </div>
+      ))}
       <button
         type="button"
         onClick={() => {
@@ -227,6 +252,37 @@ describe("Gauge needle rotation and smoothing", () => {
     flushFrames(60, 16);
     expect(parseTransformDeg(rpmNeedle)).toBeCloseTo(-44.74, 1);
     expect(parseTransformDeg(speedNeedle)).toBeCloseTo(-82.35, 1);
+  });
+
+  it.each([
+    ["missing", "raw-missing-count", "MISSING SIGNAL (1)"],
+    ["stale", "raw-stale-count", "STALE DATA (1)"],
+    ["invalid", "raw-fault-count", "SIGNAL FAULT (1)"],
+  ] as const)("excludes hidden gear and boost from %s counts while retaining raw telemetry", (status, countId, summary) => {
+    render(
+      <TelemetryProvider>
+        <ClusterBoostExclusionHarness />
+      </TelemetryProvider>,
+    );
+
+    const updateTelemetry = () => {
+      for (let i = 0; i < 4; i += 1) {
+        vi.setSystemTime(Date.now() + 16);
+        flushFrames(1, 16);
+      }
+    };
+
+    fireEvent.click(screen.getByText(`Inject Hidden ${status}`));
+    updateTelemetry();
+    expect(screen.getByTestId("raw-gear-status")).toHaveTextContent(status);
+    expect(screen.getByTestId("raw-boost-status")).toHaveTextContent(status);
+    expect(screen.getByTestId(countId)).toHaveTextContent("2");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(`Inject Hidden And Rpm ${status}`));
+    updateTelemetry();
+    expect(screen.getByTestId(countId)).toHaveTextContent("3");
+    expect(screen.getByRole("status")).toHaveTextContent(summary);
   });
 
   it("omits boost from the main cluster interface and missing-signal count while retaining boost telemetry", () => {

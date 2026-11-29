@@ -5,10 +5,8 @@ import type {
   CruiseControlStatus,
   DataOrigin,
   DoorStatusState,
-  GearValue,
   HeadlightStatus,
   IgnitionStatus,
-  ShiftHint,
   SignalValue,
   TripComputerData,
   TripMode,
@@ -17,8 +15,6 @@ import type {
 
 interface CenterMfdProps {
   speedMph: SignalValue<number>;
-  gear: SignalValue<GearValue>;
-  shiftHint: ShiftHint;
   outsideTempC: SignalValue<number>;
   ignitionStatus: SignalValue<IgnitionStatus>;
   headlightStatus: SignalValue<HeadlightStatus>;
@@ -56,8 +52,6 @@ function formatDuration(totalSec: number | null): string {
 
 export const CenterMfd = memo(function CenterMfd({
   speedMph,
-  gear,
-  shiftHint,
   outsideTempC,
   ignitionStatus,
   headlightStatus,
@@ -87,7 +81,6 @@ export const CenterMfd = memo(function CenterMfd({
     ? Math.round(sweepProgress * 160)
     : Math.round(speedMph.value ?? 0);
 
-  const gearValid = !isSweeping && gear.status === "valid" && gear.value !== null;
   const tempValid = outsideTempC.status === "valid" && outsideTempC.value !== null;
   const frostWarning = tempValid && (outsideTempC.value ?? 10) <= 4;
   const openDoors = Object.entries(doors)
@@ -142,8 +135,9 @@ export const CenterMfd = memo(function CenterMfd({
         <span className="cluster-mono text-[20px] font-semibold text-cluster-fg">{clockText}</span>
       </div>
 
-      {/* Center Display: Digital Speed, Selected Gear & Vehicle Messages */}
-      <div className="flex flex-col items-center justify-center my-auto py-2">
+      {/* Centre Display: Digital Speed & Vehicle Messages */}
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-5 py-5">
+        <div className="flex flex-col items-center justify-center min-h-[140px]">
         {speedValid ? (
           <>
             <div
@@ -179,51 +173,10 @@ export const CenterMfd = memo(function CenterMfd({
           </div>
         )}
 
-        {/* Selected Gear Indicator + Shift Prompt */}
-        <div className="mt-4 flex items-center gap-4">
-          <div className="w-8 flex justify-end">
-            {gearValid && shiftHint === "down" && (
-              <span
-                className="text-[16px] font-bold"
-                style={{ color: "var(--cluster-warn)" }}
-                aria-label="Shift down"
-              >
-                ▼
-              </span>
-            )}
-          </div>
-
-          <div
-            className="flex items-center justify-center w-20 h-16 rounded-lg border-2"
-            style={{
-              borderColor: gearValid ? "var(--cluster-accent)" : "var(--cluster-warn)",
-              backgroundColor: "var(--cluster-bg)",
-            }}
-          >
-            <span
-              className="cluster-numeral text-[40px] font-extrabold leading-none"
-              style={{ color: gearValid ? "var(--cluster-fg)" : "var(--cluster-warn)" }}
-              aria-label="Gear Indicator"
-            >
-              {isSweeping ? "6" : gearValid ? gear.value : "-"}
-            </span>
-          </div>
-
-          <div className="w-8 flex justify-start">
-            {gearValid && shiftHint === "up" && (
-              <span
-                className="text-[16px] font-bold"
-                style={{ color: "var(--cluster-ok)" }}
-                aria-label="Shift up"
-              >
-                ▲
-              </span>
-            )}
-          </div>
         </div>
 
         {/* Compact Focus Mk3.5 Status Micro-Strip (Cruise, Start-Stop, Lights, Doors, Ignition) */}
-        <div className="mt-3 flex items-center justify-center gap-3 cluster-mono text-[10px] font-semibold tracking-[0.14em] uppercase">
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 cluster-mono text-[10px] font-semibold tracking-[0.14em] uppercase">
           {ignitionStatus.value && ignitionStatus.value !== "on" && (
             <span style={{ color: "var(--cluster-warn)" }}>IGN {ignitionStatus.value}</span>
           )}
@@ -267,7 +220,7 @@ export const CenterMfd = memo(function CenterMfd({
         {topMessage && (
           <div
             role="alert"
-            className="mt-2.5 w-full px-3 py-1.5 rounded-md border text-center"
+            className="w-full px-3 py-2.5 rounded-md border text-center"
             style={{
               borderColor:
                 topMessage.severity === "critical"

@@ -1,4 +1,5 @@
 # Offline telemetry development platform
+- [x] Remove main-display gear/shift UI, rebalance the centre, exclude hidden gear from health counts, and run frontend verification (69 tests passed; widescreen and preview-size browser checks passed).
 - [x] Expand Python and TypeScript telemetry schemas (powertrain, safety warnings, doors/boot, lighting, cruise, start-stop, structured messages, 3 data origins).
 - [x] Add recorded telemetry provider (CSV/JSON) with signal mapping, unit conversion, independent timestamps, and missing-value handling.
 - [x] Add synthetic offline recordings for comprehensive bench testing.

@@ -108,13 +108,15 @@ export function InstrumentCluster() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [cycleTripMode, replayStartup, setTheme]);
 
-  // Exclude boostPsi from main-cluster health/missing summary since boost is not shown on the main dials
+  // Only the main-display summary excludes hidden signals; inspector/provider counts stay intact.
+  // shiftHint has no independently counted signal record in the telemetry schema.
+  const hiddenSignals = [telemetry.boostPsi, telemetry.gear];
   const displayFaultCount =
-    telemetry.faultCount - (telemetry.boostPsi.status === "invalid" ? 1 : 0);
+    telemetry.faultCount - hiddenSignals.filter((signal) => signal.status === "invalid").length;
   const displayStaleCount =
-    telemetry.staleCount - (telemetry.boostPsi.status === "stale" ? 1 : 0);
+    telemetry.staleCount - hiddenSignals.filter((signal) => signal.status === "stale").length;
   const displayMissingCount =
-    telemetry.missingCount - (telemetry.boostPsi.status === "missing" ? 1 : 0);
+    telemetry.missingCount - hiddenSignals.filter((signal) => signal.status === "missing").length;
   const displayHealth =
     telemetry.connectionState !== "connected"
       ? "disconnected"
@@ -181,8 +183,6 @@ export function InstrumentCluster() {
 
           <CenterMfd
             speedMph={telemetry.speedMph}
-            gear={telemetry.gear}
-            shiftHint={telemetry.shiftHint}
             outsideTempC={telemetry.outsideTempC}
             ignitionStatus={telemetry.ignitionStatus}
             headlightStatus={telemetry.headlightStatus}
