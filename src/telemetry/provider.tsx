@@ -164,16 +164,21 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
 
   // Restore saved WebSocket endpoint after hydration (never during SSR)
   useEffect(() => {
-    let requested = new URLSearchParams(window.location.search).get("source");
+    const launchParams = new URLSearchParams(window.location.search);
+    let requested = launchParams.get("source");
+    const launchEndpoint = launchParams.get("ws")?.trim();
     try {
       const saved = window.localStorage.getItem(WS_URL_STORAGE_KEY);
-      if (saved && saved.trim().length > 0) {
+      if (!launchEndpoint && saved && saved.trim().length > 0) {
         setWsUrlState(saved.trim());
       }
       requested ??= window.localStorage.getItem("focus_cluster_source");
     } catch {
       // Storage restrictions cannot enable bench injection or change the source silently.
     }
+    // Explicit kiosk configuration wins without changing saved bench preferences.
+    // URL validity is still enforced by the existing WebSocket client; no fallback.
+    if (launchEndpoint) setWsUrlState(launchEndpoint);
     if (
       requested === "websocket" ||
       requested === "simulator" ||

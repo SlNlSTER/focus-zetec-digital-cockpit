@@ -10,6 +10,7 @@ WorkingDirectory=/opt/focus-cluster
 ExecStart=/usr/bin/python3 /opt/focus-cluster/deploy/serve_frontend.py --directory /opt/focus-cluster/frontend --port 4173
 Restart=always
 RestartSec=2
+TimeoutStopSec=10
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

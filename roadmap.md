@@ -1,4 +1,8 @@
 # Offline telemetry development platform
+- [x] Add a single Windows offline launcher with owned-process restart and clean shutdown.
+- [x] Add explicit local endpoint startup and a telemetry-waiting screen without hiding later disconnects.
+- [x] Update Raspberry Pi offline deployment, recorded-mode and shutdown documentation.
+- [x] Execute frontend/backend/deployment tests and browser recovery checks (72 frontend; 44 backend + 14 deployment tests passed). Windows desktop/PowerShell, Pi systemd/kiosk, and complete static release acceptance require target machines/artifact.
 - [x] Remove main-display gear/shift UI, rebalance the centre, exclude hidden gear from health counts, and run frontend verification (69 tests passed; widescreen and preview-size browser checks passed).
 - [x] Expand Python and TypeScript telemetry schemas (powertrain, safety warnings, doors/boot, lighting, cruise, start-stop, structured messages, 3 data origins).
 - [x] Add recorded telemetry provider (CSV/JSON) with signal mapping, unit conversion, independent timestamps, and missing-value handling.

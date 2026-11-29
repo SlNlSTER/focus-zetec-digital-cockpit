@@ -21,7 +21,8 @@ const THEME_KEYS: Record<string, ClusterTheme> = {
 };
 
 export function InstrumentCluster() {
-  const { telemetry, theme, setTheme } = useTelemetry();
+  const { telemetry, theme, setTheme, source } = useTelemetry();
+  const [telemetryStarted, setTelemetryStarted] = useState(false);
   const [scale, setScale] = useState(1);
   const [devOpen, setDevOpen] = useState(false);
   const [tripModeIndex, setTripModeIndex] = useState(0);
@@ -30,6 +31,18 @@ export function InstrumentCluster() {
   const [sweepProgress, setSweepProgress] = useState<number | null>(0);
   const [lampCheck, setLampCheck] = useState(true);
   const stageRef = useRef<HTMLDivElement | null>(null);
+
+  // Wait for an accepted frame, not merely an open socket. After startup, retain
+  // the dashboard on disconnect so stale/missing states stay visible during recovery.
+  useEffect(() => {
+    if (telemetry.lastSequence !== null) setTelemetryStarted(true);
+  }, [telemetry.lastSequence]);
+  const waitingForTelemetry = source === "websocket" && !telemetryStarted;
+  const startupStatus = !waitingForTelemetry
+    ? null
+    : telemetry.connectionState === "connected"
+      ? "WAITING FOR TELEMETRY"
+      : "CONNECTING TO LOCAL TELEMETRY";
 
   // Fit 1920x720 cluster cleanly into any viewport (1:1 pixel-perfect on Pi 5 1920x720)
   useEffect(() => {
@@ -215,7 +228,7 @@ export function InstrumentCluster() {
         </div>
 
         {/* Ford-inspired Ignition Startup Animation */}
-        <StartupOverlay key={startupKey} visible={startupActive} />
+        <StartupOverlay key={startupKey} visible={startupActive || waitingForTelemetry} status={startupStatus} />
       </div>
 
       {/* Unobtrusive Corner Bench-Testing Drawer Trigger (also toggled via 'D' key) */}

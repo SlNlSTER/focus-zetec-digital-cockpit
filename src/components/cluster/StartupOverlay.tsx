@@ -1,16 +1,17 @@
 interface StartupOverlayProps {
   visible: boolean;
+  status?: string | null;
 }
 
-export function StartupOverlay({ visible }: StartupOverlayProps) {
+export function StartupOverlay({ visible, status = null }: StartupOverlayProps) {
   if (!visible) return null;
 
   return (
     <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center bg-cluster-bg/85 backdrop-blur-xs"
+      aria-hidden={status ? undefined : true}
+      className={`pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center ${status ? "bg-cluster-bg" : "bg-cluster-bg/85 backdrop-blur-xs"}`}
     >
-      <div className="cluster-emblem-anim flex flex-col items-center gap-5">
+      <div className={`flex flex-col items-center gap-5 ${status ? "" : "cluster-emblem-anim"}`}>
         {/* Ford-inspired luminous blue oval badge */}
         <svg viewBox="0 0 280 112" className="w-[260px] h-[104px] cluster-accent-glow">
           <defs>
@@ -59,6 +60,12 @@ export function StartupOverlay({ visible }: StartupOverlayProps) {
           <span className="opacity-40">•</span>
           <span>1.0 ECOBOOST</span>
         </div>
+        {status && (
+          <div role="status" aria-label="Telemetry startup" aria-live="polite"
+            className="cluster-mono text-[14px] text-cluster-muted text-center uppercase">
+            {status}
+          </div>
+        )}
       </div>
     </div>
   );

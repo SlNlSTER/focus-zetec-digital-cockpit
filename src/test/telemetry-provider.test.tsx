@@ -28,6 +28,24 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <TelemetryProvider>{children}</TelemetryProvider>
 );
 describe("Bench isolation and external recovery", () => {
+  it("uses an explicit offline launch endpoint instead of saved preferences without persisting it", () => {
+    const endpoint = "ws://127.0.0.1:8765/ws/telemetry?recording=focus-bench-synthetic.csv&rate=2&loop=true";
+    window.localStorage.setItem("focus_cluster_ws_url", "ws://localhost:9999/old-session");
+    window.localStorage.setItem("focus_cluster_source", "simulator");
+    window.history.replaceState({}, "", `/?source=websocket&ws=${encodeURIComponent(endpoint)}`);
+    const { result } = renderHook(useTelemetry, { wrapper });
+    expect(result.current.source).toBe("websocket");
+    expect(latestSocket().url).toBe(endpoint);
+    expect(window.localStorage.getItem("focus_cluster_ws_url")).toBe("ws://localhost:9999/old-session");
+    expect(result.current.telemetry.speedMph.value).toBeNull();
+  });
+  it("honors the local launch endpoint even when browser storage is unavailable", () => {
+    const endpoint = "ws://127.0.0.1:8765/ws/telemetry";
+    window.history.replaceState({}, "", `/?source=websocket&ws=${encodeURIComponent(endpoint)}`);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage denied"); });
+    renderHook(useTelemetry, { wrapper });
+    expect(latestSocket().url).toBe(endpoint);
+  });
   it("honors explicit external startup even if browser storage is unavailable", () => {
     window.history.replaceState({}, "", "/?source=websocket");
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {

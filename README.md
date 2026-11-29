@@ -82,6 +82,69 @@ Invoke-RestMethod http://127.0.0.1:8765/health
 
 Without `?source=websocket`, the first visit uses the browser simulator. Later visits retain the last manually selected source and endpoint in the local browser profile. An external connection failure **never changes the source to simulation**. The source query parameter can explicitly select `websocket`, `simulator`, `recorded`, or `ws-loopback`, including when saved preferences differ.
 
+An explicit `ws` query parameter overrides the saved endpoint for that launch without changing saved preferences. The standalone launchers always select the loopback backend explicitly, so an old endpoint in a browser profile cannot silently redirect the kiosk. Example: `http://127.0.0.1:4173/?source=websocket&ws=ws%3A%2F%2F127.0.0.1%3A8765%2Fws%2Ftelemetry`.
+
+## Standalone Windows offline kiosk
+
+### One-time preparation (before disconnecting)
+
+Use Windows 10/11, Python 3.11–3.13 and an installed Edge or Chrome browser. Build on a connected development machine, or transfer an already prepared release with `frontend/index.html`, the complete `frontend/assets/`, `backend/`, `deploy/` and `recordings/`. Do not transfer virtual environments between machines/operating systems. The runtime never builds, installs packages, downloads recordings, or requires Bun/Node.
+
+From the repository root in PowerShell:
+
+```powershell
+bun install --frozen-lockfile
+bun run build
+# Set this to the emitted STATIC directory reported by the build, not a server bundle.
+$StaticDirectory = "dist\client"
+if (-not (Test-Path "$StaticDirectory\index.html") -or -not (Test-Path "$StaticDirectory\assets")) {
+    throw "Select the actual prerendered directory (dist/client, .output/public or .output/client)."
+}
+New-Item -ItemType Directory -Force frontend | Out-Null
+Copy-Item "$StaticDirectory\*" frontend -Recurse -Force
+py -m venv backend\.venv
+# Download on Windows with the SAME Python version/architecture as the target.
+backend\.venv\Scripts\python.exe -m pip download --only-binary=:all: --dest wheelhouse -r backend\requirements-test.txt
+# This installation also works disconnected once wheelhouse is transferred.
+backend\.venv\Scripts\python.exe -m pip install --no-index --find-links=wheelhouse -r backend\requirements-test.txt
+```
+
+For a release transfer, include `frontend`, `backend` (without `.venv`/caches), `deploy`, `recordings`, `wheelhouse` and this README; create the virtual environment on the target. Windows wheels are not Raspberry Pi wheels. Ensure Edge/Chrome and OS updates are installed before going offline. Disable network adapters for a fully isolated bench; the app itself uses only local assets and loopback traffic.
+
+### Single startup command
+
+```powershell
+# Simulated backend, production frontend and fullscreen kiosk, all started together:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\start-windows.ps1
+
+# Recorded backend; original timestamps, nullable signals and RECORDED label retained:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\start-windows.ps1 -Recording focus-bench-synthetic.csv -Rate 1
+# Supported rate choices: 0.5, 1, 2
+```
+
+The bypass applies only to this invocation of the reviewed local script; it does not change system execution policy. Optional `-FrontendDirectory "C:\Focus\frontend"` and `-BrowserPath "C:\...\chrome.exe"` select explicit installations. Artifact auto-detection requires `index.html` **and** `assets/`; an occupied port 4173 or 8765 is refused instead of taking over another session. Close older development backend sessions first.
+
+The script supervises its own backend and static server, restarting crashed services after two seconds. Chromium has a dedicated profile under `logs/offline/kiosk-profile` and opens without address bars/browser controls. Startup waits for the frontend, not the backend. The existing Ford startup screen remains until an accepted telemetry frame arrives. A socket opening or malformed frame does not dismiss it. After the first frame, later disconnections leave the normal dashboard visible: missing values remain missing, expired values become stale/unavailable, and the last validated **SIMULATED/RECORDED** origin remains visible. Automatic WebSocket retries restore readings; there is no simulator fallback.
+
+Keep the launching PowerShell window open. Logs are `logs/offline/backend.log`, `frontend.log` and `kiosk.log`. To launch at Windows sign-in, create a shortcut in your user Startup folder (`Win+R`, `shell:startup`) targeting `powershell.exe` with arguments `-NoProfile -ExecutionPolicy Bypass -File "C:\Focus\deploy\start-windows.ps1"` (replace the installation path). Kiosk startup requires an interactive desktop session; a task running while signed out will not show the display.
+
+### Clean exit and shutdown
+
+Close the dedicated kiosk with **Alt+F4**, or press **Ctrl+C** in the launching PowerShell window. Alternatively, in another PowerShell window:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\start-windows.ps1 -Stop
+```
+
+This closes only the owned kiosk and services, requests graceful shutdown, and force-stops only their process trees if they do not exit within the grace period. Unrelated browser windows are not closed. The launcher does **not** power off Windows; after it reports the bench session stopped, use the normal Start → Power → Shut down action. Do not close the terminal forcibly or cut power to exit.
+
+```powershell
+# Local automated checks after offline test dependencies are installed:
+backend\.venv\Scripts\python.exe -m pytest backend\tests deploy\tests -q
+# Frontend tests require the cached development dependencies, not just the release:
+bunx vitest run --maxWorkers=2
+```
+
 An HTTPS-hosted preview may block insecure local WebSockets or local-network access. Run the dashboard locally over HTTP for offline Pi testing; the Python server is not deployed by publishing the web app.
 
 ## Bench testing and isolation
@@ -208,7 +271,7 @@ STATIC_DIR=dist/client # replace with the actual directory reported by your buil
 test -f "$STATIC_DIR/index.html"
 mkdir -p release/frontend
 cp -a "$STATIC_DIR"/. release/frontend/
-cp -a backend deploy release/
+cp -a backend deploy recordings release/
 # Keep virtual environments and caches out of the release.
 rm -rf release/backend/.venv release/backend/.pytest_cache release/backend/app/__pycache__ release/backend/tests/__pycache__ release/backend/app/providers/__pycache__
 ```
@@ -270,9 +333,42 @@ Exec=sh -c 'systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORI
 X-GNOME-Autostart-enabled=true
 ```
 
-The launcher waits only for the frontend, then opens `http://127.0.0.1:4173/?source=websocket` in 1920 × 720 kiosk mode. It **does not wait for a healthy backend**, so backend failures remain visible as disconnected telemetry instead of hiding the problem. A persistent dedicated Chromium profile saves endpoint preferences; do not use incognito. Chromium restarts after exit/crash with a 3-second delay. Configure display resolution and desktop power-saving on the Pi separately.
+The launcher waits only for the frontend, then opens the local dashboard with explicit `source=websocket` and loopback `ws` parameters in 1920 × 720 kiosk mode. It **does not wait for a healthy backend**: the clean Ford startup screen remains until the first accepted frame. Later backend failures leave disconnected/stale/missing readings visible rather than hiding the problem behind a startup screen. A persistent dedicated Chromium profile saves bench preferences, but the launch endpoint overrides an old saved endpoint; do not use incognito. Chromium restarts after exit/crash with a 3-second delay. Configure display resolution and desktop power-saving on the Pi separately. All launch services use only loopback; no cloud runtime or vehicle hardware is needed.
 
-### D. Recovery and acceptance checklist
+### D. Simulated/recorded mode and clean shutdown on Raspberry Pi OS
+
+The service defaults to simulated telemetry. For recorded mode, copy recordings into `/opt/focus-cluster/recordings` (included in the release above), then create a service override:
+
+```bash
+sudo mkdir -p /etc/systemd/system/focus-telemetry.service.d
+printf '[Service]\nEnvironment=TELEMETRY_RECORDING=focus-bench-synthetic.csv\n' | \
+  sudo tee /etc/systemd/system/focus-telemetry.service.d/recording.conf
+sudo systemctl daemon-reload
+sudo systemctl restart focus-telemetry
+curl --fail http://127.0.0.1:8765/health
+# Expect dataOrigin="recorded"; streaming keeps original source intervals and missing values.
+
+# Return to simulated mode (remove only this recording override):
+sudo rm /etc/systemd/system/focus-telemetry.service.d/recording.conf
+sudo systemctl daemon-reload
+sudo systemctl restart focus-telemetry
+```
+
+For 0.5x/2x playback during a bench session, change the endpoint in the Bench console to `ws://127.0.0.1:8765/ws/telemetry?recording=focus-bench-synthetic.csv&rate=2&loop=true`; the next kiosk launch resets to its explicit default local endpoint. Recordings are synthetic/offline only, never live vehicle data.
+
+**Alt+F4 alone is not a permanent Pi exit** because systemd deliberately restarts the kiosk. Use another terminal or a desktop terminal on the Pi, as the actual desktop user:
+
+```bash
+# Stop prevents Restart=always from reopening the browser:
+systemctl --user stop focus-kiosk.service
+sudo systemctl stop focus-frontend.service focus-telemetry.service
+# Optional, only after stopping the bench session:
+sudo systemctl poweroff
+```
+
+To restart without a reboot: `sudo systemctl start focus-telemetry focus-frontend`, then `systemctl --user start focus-kiosk`. Services remain enabled for the next boot/sign-in. Never cut power as the normal exit method.
+
+### E. Recovery and acceptance checklist
 
 ```bash
 sudo systemctl status focus-telemetry focus-frontend
@@ -294,7 +390,7 @@ systemctl --user restart focus-kiosk
 ```bash
 bunx vitest run --maxWorkers=2
 backend/.venv/bin/python -m pip install -r backend/requirements-test.txt
-backend/.venv/bin/python -m pytest backend/tests -q
+backend/.venv/bin/python -m pytest backend/tests deploy/tests -q
 ```
 
 Tests cover unavailable/zero/out-of-range values, per-sample timestamps/validity, warning tri-state/type/freshness, nullable trip data, malformed/duplicate/out-of-order frames, simulator isolation, external-source persistence, connection timeouts, retry backoff/cancellation, crash/reconnection, origin denial, connection limits, disconnect slot cleanup and provider failure. For fully offline test runs also pre-download `requirements-test.txt` into the ARM64 wheelhouse and cache the JavaScript dev dependencies before disconnecting.

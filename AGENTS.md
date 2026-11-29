@@ -38,3 +38,5 @@ use the editor.
 - Enforce strict three-origin separation (`simulated`, `recorded`, `vehicle`) in both providers and validators so recorded or simulated frames can never be labelled as live vehicle telemetry.
 - Prerender the public dashboard and bundle fonts locally; the Pi serves only the static artifact using the independent deployment tooling.
 - Use one backend worker with an event-loop connection cap and a receive task; disconnects must release slots promptly.
+- Keep standalone process supervision under deploy/ using Python's standard library and owned process groups; this avoids hosted-runtime dependencies and prevents shutdown from killing unrelated browser sessions.
+- Give explicit launch-query endpoints precedence over saved browser preferences without persisting them; local kiosk launches must not inherit a stale remote endpoint.
