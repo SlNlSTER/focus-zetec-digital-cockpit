@@ -14,6 +14,7 @@ import {
   type NumericSignalKey,
   type ProcessedTelemetry,
   type RawTelemetryFrame,
+  type SignalDerivation,
   type SignalKey,
   type SignalValue,
   type TelemetrySource,
@@ -241,6 +242,7 @@ export function createEmptyProcessedTelemetry(
     warnings: mapKeys(WARNING_KEYS, () => null),
     doors: mapKeys(DOOR_KEYS, () => null),
     trip: mapKeys(TRIP_KEYS, () => null),
+    tripCounters: null,
     warningSignals,
     doorSignals,
     tripSignals,
@@ -273,7 +275,33 @@ function applyMetadata<T>(
   now: number,
   staleMs: number,
   previous: SignalValue<T>,
+  derivation?: SignalDerivation,
 ): SignalValue<T> {
+  const declared =
+    validity === undefined ? undefined : isRecord(validity) ? validity[key] : "invalid";
+  if (
+    declared !== undefined &&
+    declared !== "valid" &&
+    declared !== "invalid" &&
+    declared !== "missing"
+  ) {
+    return invalid(signal.raw, 0, "Invalid validity metadata");
+  }
+  // Missing measurements have no valid sample and must never receive a refreshed timestamp.
+  if (declared === "missing" || (declared === undefined && signal.status === "missing")) {
+    if (isRecord(timestamps) && key in timestamps && timestamps[key] !== undefined && timestamps[key] !== null) {
+      const explicitTime = timestamps[key];
+      if (
+        typeof explicitTime !== "number" ||
+        !Number.isSafeInteger(explicitTime) ||
+        explicitTime <= 0 ||
+        explicitTime > frameTime
+      ) {
+        return invalid(signal.raw, 0, "Invalid sample timestamp");
+      }
+    }
+    return emptySignal(signal.raw);
+  }
   const sampleTime =
     timestamps === undefined ? frameTime : isRecord(timestamps) ? timestamps[key] : null;
   if (
@@ -284,29 +312,27 @@ function applyMetadata<T>(
   ) {
     return invalid(signal.raw, 0, "Invalid or absent sample timestamp");
   }
+  if (declared === "valid" && signal.value === null) {
+    return invalid(signal.raw, sampleTime, "Unavailable sample marked valid");
+  }
   // Repeated samples keep their measurement time and cannot regain freshness.
   if (previous.updatedAt > sampleTime) return evaluateStaleness(previous, staleMs, now);
-  const declared =
-    validity === undefined ? undefined : isRecord(validity) ? validity[key] : "invalid";
-  if (
-    declared !== undefined &&
-    declared !== "valid" &&
-    declared !== "invalid" &&
-    declared !== "missing"
-  ) {
-    return invalid(signal.raw, sampleTime, "Invalid validity metadata");
-  }
   if (declared === "invalid") signal = invalid(signal.raw, sampleTime, "Provider marked invalid");
-  if (declared === "missing") signal = emptySignal(signal.raw);
   // A changed value with the same measurement timestamp is inconsistent.
   if (
+    derivation !== "calculated" &&
     previous.updatedAt === sampleTime &&
     previous.status !== "missing" &&
     !Object.is(previous.raw, signal.raw)
   ) {
     return invalid(signal.raw, sampleTime, "Changed sample without a newer timestamp");
   }
-  return evaluateStaleness({ ...signal, updatedAt: sampleTime }, staleMs, now);
+  const stamped: SignalValue<T> = {
+    ...signal,
+    updatedAt: sampleTime,
+    ...(derivation ? { derivation } : {}),
+  };
+  return evaluateStaleness(stamped, staleMs, now);
 }
 
 export function processTelemetryFrame(
@@ -364,6 +390,33 @@ export function processTelemetryFrame(
     };
   }
   const frameTime = frame["timestamp"];
+  const providerId =
+    typeof frame["providerId"] === "string" && frame["providerId"].trim()
+      ? frame["providerId"]
+      : "unlabelled-provider";
+  const dataOrigin: DataOrigin =
+    source === "recorded"
+      ? "recorded"
+      : source !== "websocket"
+      ? "simulated"
+      : frame["dataOrigin"] === "simulated" ||
+          frame["dataOrigin"] === "recorded" ||
+          frame["dataOrigin"] === "vehicle"
+        ? frame["dataOrigin"]
+        : "unknown";
+  const calculatedSet = new Set<string>(
+    Array.isArray(frame["calculatedSignals"])
+      ? frame["calculatedSignals"].filter((item): item is string => typeof item === "string")
+      : [],
+  );
+  const defaultDerivation: SignalDerivation | undefined =
+    dataOrigin === "simulated"
+      ? "simulated"
+      : dataOrigin === "recorded" && providerId.startsWith("recorded:can-replay:")
+        ? "decoded"
+        : undefined;
+  const derivationFor = (fullKey: string): SignalDerivation | undefined =>
+    calculatedSet.has(fullKey) ? "calculated" : defaultDerivation;
   const numeric = mapKeys(NUMERIC_KEYS, (key) => {
     const spec = NUMERIC_SIGNAL_SPECS[key];
     return applyMetadata(
@@ -375,6 +428,7 @@ export function processTelemetryFrame(
       now,
       spec.staleMs,
       prev[key],
+      derivationFor(key),
     );
   });
   const gear = applyMetadata(
@@ -386,6 +440,7 @@ export function processTelemetryFrame(
     now,
     GEAR_STALE_MS,
     prev.gear,
+    derivationFor("gear"),
   );
   const ignitionStatus = applyMetadata(
     validateEnumSignal(frame["ignitionStatus"], VALID_IGNITION, "ignition status", frameTime),
@@ -396,6 +451,7 @@ export function processTelemetryFrame(
     now,
     IGNITION_STALE_MS,
     prev.ignitionStatus,
+    derivationFor("ignitionStatus"),
   );
   const headlightStatus = applyMetadata(
     validateEnumSignal(frame["headlightStatus"], VALID_HEADLIGHTS, "headlight status", frameTime),
@@ -406,6 +462,7 @@ export function processTelemetryFrame(
     now,
     STATUS_STALE_MS,
     prev.headlightStatus,
+    derivationFor("headlightStatus"),
   );
   const cruiseControlStatus = applyMetadata(
     validateEnumSignal(frame["cruiseControlStatus"], VALID_CRUISE, "cruise control status", frameTime),
@@ -416,6 +473,7 @@ export function processTelemetryFrame(
     now,
     STATUS_STALE_MS,
     prev.cruiseControlStatus,
+    derivationFor("cruiseControlStatus"),
   );
   const autoStartStopStatus = applyMetadata(
     validateEnumSignal(frame["autoStartStopStatus"], VALID_START_STOP, "auto start-stop status", frameTime),
@@ -426,6 +484,7 @@ export function processTelemetryFrame(
     now,
     STATUS_STALE_MS,
     prev.autoStartStopStatus,
+    derivationFor("autoStartStopStatus"),
   );
   const warningSignals = mapKeys(WARNING_KEYS, (key) => {
     const raw = isRecord(frame["warnings"]) ? frame["warnings"][key] : null;
@@ -444,6 +503,7 @@ export function processTelemetryFrame(
       now,
       WARNING_STALE_MS,
       prev.warningSignals[key],
+      derivationFor(`warnings.${key}`),
     );
   });
   const doorSignals = mapKeys(DOOR_KEYS, (key) => {
@@ -463,6 +523,7 @@ export function processTelemetryFrame(
       now,
       DOOR_STALE_MS,
       prev.doorSignals[key],
+      derivationFor(`doors.${key}`),
     );
   });
   const tripSignals = mapKeys(TRIP_KEYS, (key) =>
@@ -479,28 +540,19 @@ export function processTelemetryFrame(
       now,
       TRIP_STALE_MS,
       prev.tripSignals[key],
+      derivationFor(`trip.${key}`),
     ),
   );
   const validatedMessages = validateMessages(frame["messages"], frameTime);
   const messagesSignal = evaluateStaleness(validatedMessages.signal, MESSAGES_STALE_MS, now);
   const activeMessages = messagesSignal.status === "valid" ? validatedMessages.messages : [];
-  const dataOrigin: DataOrigin =
-    source === "recorded"
-      ? "recorded"
-      : source !== "websocket"
-      ? "simulated"
-      : frame["dataOrigin"] === "simulated" ||
-          frame["dataOrigin"] === "recorded" ||
-          frame["dataOrigin"] === "vehicle"
-        ? frame["dataOrigin"]
-        : "unknown";
   return summarize({
     ...prev,
     ...numeric,
     canDiagnostics:
-      dataOrigin === "recorded" && typeof frame["providerId"] === "string" && frame["providerId"].startsWith("recorded:can-replay:")
+      dataOrigin === "recorded" && providerId.startsWith("recorded:can-replay:")
         ? frame["canDiagnostics"] === null || frame["canDiagnostics"] === undefined
-          ? frame["providerId"] === prev.providerId && prev.canDiagnostics
+          ? providerId === prev.providerId && prev.canDiagnostics
             ? { ...prev.canDiagnostics, events: [] }
             : null
           : parseCanDiagnostics(frame["canDiagnostics"], frameTime)
@@ -522,10 +574,7 @@ export function processTelemetryFrame(
       frame["shiftHint"] === "up" || frame["shiftHint"] === "down" ? frame["shiftHint"] : "none",
     source,
     dataOrigin,
-    providerId:
-      typeof frame["providerId"] === "string" && frame["providerId"].trim()
-        ? frame["providerId"]
-        : "unlabelled-provider",
+    providerId,
     connectionState,
     lastFrameAt: frameTime,
     lastSequence: frame["sequence"],

@@ -10,6 +10,7 @@ from app.can.signal_adapter import SignalAdapter
 from app.models import DataOrigin, TelemetryFrame
 from .base import TelemetryProvider
 from .recorded import RecordedTelemetryProvider, SignalMappingConfig
+from .trip_calculator import OfflineTripCalculator
 
 class CanReplayTelemetryProvider(TelemetryProvider):
     def __init__(self, rows: list[dict] | list[CanRecord], *, source_id="offline-can", loop=True, playback_rate=1.0, mappings: MappingSet | None = None, initial_malformed: int = 0):
@@ -47,6 +48,7 @@ class CanReplayTelemetryProvider(TelemetryProvider):
         self.loop_number = 0
         self.index = 0
         self.adapter = SignalAdapter()
+        self.trip_calc = OfflineTripCalculator()
         self.decoded = {}
         self.last_control = "none"
         self.last_diagnostics = -math.inf
@@ -76,6 +78,7 @@ class CanReplayTelemetryProvider(TelemetryProvider):
         local = self.elapsed % self.cycle if self.loop else min(self.elapsed, self.duration)
         if loop_number != self.loop_number:
             self.adapter = SignalAdapter()
+            self.trip_calc.reset()
             self.decoded = {}
             self.index = 0
             self.last_control = "none"
@@ -89,6 +92,16 @@ class CanReplayTelemetryProvider(TelemetryProvider):
             for decoded in self.decoder.decode(record):
                 self.decoded[decoded.definition.key] = (decoded, timestamp)
                 self.adapter.accept(decoded, timestamp)
+                if decoded.definition.policy.get("target") == "speedMph":
+                    cached_speed = self.adapter.cache.get("speedMph")
+                    cached_ign = self.adapter.cache.get("ignitionStatus")
+                    ign_val = cached_ign[0] if cached_ign and cached_ign[2] == "valid" and isinstance(cached_ign[0], str) else None
+                    speed_val = (
+                        float(cached_speed[0])
+                        if cached_speed and cached_speed[2] == "valid" and isinstance(cached_speed[0], (int, float))
+                        else None
+                    )
+                    self.trip_calc.record_speed(self.offsets[self.index], speed_val, timestamp, ignition_status=ign_val)
                 if decoded.definition.policy.get("control") and decoded.validity == "valid":
                     action = decoded.label or "none"
                     if action != "none" and action != self.last_control:
@@ -103,8 +116,10 @@ class CanReplayTelemetryProvider(TelemetryProvider):
             del self.pending_events[:64]
             self.last_diagnostics = self.elapsed
         self.sequence += 1
+        fields = self.adapter.frame_fields()
+        calculated_signals = self.trip_calc.merge_into_frame_fields(fields)
         return TelemetryFrame(timestamp=now_ms, sequence=self.sequence, dataOrigin="recorded", providerId=self.provider_id,
-                              canDiagnostics=diagnostics, **self.adapter.frame_fields())
+                              calculatedSignals=calculated_signals or None, canDiagnostics=diagnostics, **fields)
 
     def diagnostics(self, now_ms, local, events):
         entries = []

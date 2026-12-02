@@ -171,6 +171,7 @@ class TelemetryFrame(StrictModel):
     doorValidity: dict[DoorKey, Validity] = Field(default_factory=dict)
     tripTimestamps: dict[TripKey, int] = Field(default_factory=dict)
     tripValidity: dict[TripKey, Validity] = Field(default_factory=dict)
+    calculatedSignals: list[str] | None = Field(default=None, max_length=32)
     canDiagnostics: CanDiagnostics | None = None
 
     @model_validator(mode="after")
@@ -184,13 +185,18 @@ class TelemetryFrame(StrictModel):
         for keys, values, timestamps, validity in groups:
             for key in keys:
                 value = getattr(values, key, None)
-                # Missing metadata timestamps values sampled with this frame, never fills a value.
-                measured_at = timestamps.setdefault(key, self.timestamp)
-                if measured_at <= 0 or measured_at > self.timestamp:
-                    raise ValueError("Sample timestamp must be positive and no later than the frame")
                 state = validity.setdefault(key, "missing" if value is None else "valid")
                 if state == "valid" and value is None:
                     raise ValueError("Unavailable samples cannot be marked valid")
+                if key in timestamps:
+                    measured_at = timestamps[key]
+                    if measured_at <= 0 or measured_at > self.timestamp:
+                        raise ValueError("Sample timestamp must be positive and no later than the frame")
+                    if state == "missing":
+                        del timestamps[key]
+                elif state != "missing":
+                    # Default timestamp only for present (valid or invalid) samples, never missing ones.
+                    timestamps[key] = self.timestamp
         if self.messages is not None:
             for msg in self.messages:
                 if msg.timestamp > self.timestamp:

@@ -9,6 +9,7 @@ import type {
   IgnitionStatus,
   SignalValue,
   TripComputerData,
+  TripCounterSummary,
   TripMode,
   VehicleWarningMessage,
 } from "@/telemetry/types";
@@ -23,6 +24,7 @@ interface CenterMfdProps {
   doors: DoorStatusState;
   messages: VehicleWarningMessage[];
   trip: TripComputerData;
+  tripCounters?: { tripA: TripCounterSummary; tripB: TripCounterSummary } | null;
   tripMode: TripMode;
   onCycleTripMode: () => void;
   theme: ClusterTheme;
@@ -60,6 +62,7 @@ export const CenterMfd = memo(function CenterMfd({
   doors,
   messages,
   trip,
+  tripCounters,
   tripMode,
   onCycleTripMode,
   theme,
@@ -265,16 +268,28 @@ export const CenterMfd = memo(function CenterMfd({
 
         {tripMode === "tripA" && (
           <div className="grid grid-cols-3 gap-3">
-            <MetricCell label="DISTANCE" value={`${trip.tripAMiles?.toFixed(1) ?? "--.-"} mi`} />
+            <MetricCell
+              label="DISTANCE"
+              value={`${(tripCounters?.tripA.distanceMiles ?? trip.tripAMiles)?.toFixed(1) ?? "--.-"} mi`}
+            />
             <MetricCell label="AVG ECON" value={`${trip.avgMpg?.toFixed(1) ?? "--.-"} mpg`} />
-            <MetricCell label="DRIVE TIME" value={formatDuration(trip.driveTimeSec)} />
+            <MetricCell
+              label="DRIVE TIME"
+              value={formatDuration(tripCounters?.tripA.driveTimeSec ?? trip.driveTimeSec)}
+            />
           </div>
         )}
 
         {tripMode === "tripB" && (
           <div className="grid grid-cols-3 gap-3">
-            <MetricCell label="DISTANCE" value={`${trip.tripBMiles?.toFixed(1) ?? "--.-"} mi`} />
-            <MetricCell label="AVG SPEED" value={`${trip.avgSpeedMph ?? "--"} mph`} />
+            <MetricCell
+              label="DISTANCE"
+              value={`${(tripCounters?.tripB.distanceMiles ?? trip.tripBMiles)?.toFixed(1) ?? "--.-"} mi`}
+            />
+            <MetricCell
+              label="AVG SPEED"
+              value={`${tripCounters?.tripB.avgSpeedMph ?? trip.avgSpeedMph ?? "--"} mph`}
+            />
             <MetricCell label="AVG ECON" value={`${trip.avgMpg?.toFixed(1) ?? "--.-"} mpg`} />
           </div>
         )}
@@ -307,8 +322,14 @@ export const CenterMfd = memo(function CenterMfd({
               label="TOTAL ODO"
               value={`${trip.odometerMiles?.toFixed(1) ?? "--.-"} mi`}
             />
-            <MetricCell label="TRIP A" value={`${trip.tripAMiles?.toFixed(1) ?? "--.-"} mi`} />
-            <MetricCell label="TRIP B" value={`${trip.tripBMiles?.toFixed(1) ?? "--.-"} mi`} />
+            <MetricCell
+              label="TRIP A"
+              value={`${(tripCounters?.tripA.distanceMiles ?? trip.tripAMiles)?.toFixed(1) ?? "--.-"} mi`}
+            />
+            <MetricCell
+              label="TRIP B"
+              value={`${(tripCounters?.tripB.distanceMiles ?? trip.tripBMiles)?.toFixed(1) ?? "--.-"} mi`}
+            />
           </div>
         )}
       </button>

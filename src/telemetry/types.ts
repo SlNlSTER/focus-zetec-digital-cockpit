@@ -4,6 +4,8 @@ export type SignalStatus = "valid" | "stale" | "invalid" | "missing";
 
 export type DataOrigin = "simulated" | "recorded" | "vehicle" | "unknown";
 
+export type SignalDerivation = "decoded" | "calculated" | "simulated";
+
 export type GearValue = "P" | "R" | "N" | "1" | "2" | "3" | "4" | "5" | "6";
 
 export type ShiftHint = "up" | "down" | "none";
@@ -58,6 +60,7 @@ export interface SignalValue<T> {
   updatedAt: number;
   ageMs: number;
   reason?: string;
+  derivation?: SignalDerivation;
 }
 
 export interface WarningLightsState {
@@ -110,8 +113,17 @@ export interface TripComputerData {
   driveTimeSec: number | null;
 }
 
+export interface TripCounterSummary {
+  distanceMiles: number | null;
+  driveTimeSec: number | null;
+  avgSpeedMph: number | null;
+  updatedAt: number;
+  calculated: boolean;
+}
+
 export interface RawTelemetryFrame {
   canDiagnostics?: unknown;
+  calculatedSignals?: unknown;
   signalTimestamps?: unknown;
   signalValidity?: unknown;
   warningTimestamps?: unknown;
@@ -181,6 +193,7 @@ export interface ProcessedTelemetry {
   rejectedFrameCount: number;
   rejectionReason: string | null;
   trip: TripComputerData;
+  tripCounters: { tripA: TripCounterSummary; tripB: TripCounterSummary } | null;
   source: TelemetrySource;
   dataOrigin: DataOrigin;
   providerId: string;

@@ -235,6 +235,33 @@ export function DeveloperPanel({ open, onClose, onReplayStartup, navigationEnabl
               CAN definitions: {telemetry.canDiagnostics.definitionCount} · Zetec compatibility unverified
             </div>
           )}
+          {telemetry.dataOrigin === "recorded" && (
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-border/70">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Offline Trip Counters
+              </span>
+              <div className="flex gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={() => resetTrip("tripA")}
+                  className="h-6 px-2 text-[10px] rounded bg-secondary hover:bg-secondary/80 font-semibold border border-border"
+                >
+                  Reset Trip A
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={() => resetTrip("tripB")}
+                  className="h-6 px-2 text-[10px] rounded bg-secondary hover:bg-secondary/80 font-semibold border border-border"
+                >
+                  Reset Trip B
+                </Button>
+              </div>
+            </div>
+          )}
         </section>
 
         {tab === "inspector" && <TelemetryInspector telemetry={telemetry} navigationEnabled={navigationEnabled} onNavigationEnabledChange={onNavigationEnabledChange} />}

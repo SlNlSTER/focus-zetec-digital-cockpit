@@ -545,25 +545,29 @@ class RecordedTelemetryProvider(TelemetryProvider):
             if rule.target.startswith("warnings."):
                 key = rule.target.split(".", 1)[1]
                 warnings_map[key] = val
-                warn_ts[key] = sample_ts
+                if val is not None or invalid:
+                    warn_ts[key] = sample_ts
                 if invalid:
                     warn_val[key] = "invalid"
             elif rule.target.startswith("doors."):
                 key = rule.target.split(".", 1)[1]
                 doors_map[key] = val
-                door_ts[key] = sample_ts
+                if val is not None or invalid:
+                    door_ts[key] = sample_ts
                 if invalid:
                     door_val[key] = "invalid"
             elif rule.target.startswith("trip."):
                 key = rule.target.split(".", 1)[1]
                 trip_map[key] = val
-                trip_ts[key] = sample_ts
+                if val is not None or invalid:
+                    trip_ts[key] = sample_ts
                 if invalid:
                     trip_val[key] = "invalid"
             else:
                 top_fields[rule.target] = val
                 if rule.target in SignalKey.__args__:
-                    sig_ts[rule.target] = sample_ts
+                    if val is not None or invalid:
+                        sig_ts[rule.target] = sample_ts
                     if invalid:
                         sig_val[rule.target] = "invalid"
 

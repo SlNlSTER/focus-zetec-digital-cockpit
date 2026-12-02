@@ -511,21 +511,21 @@ export function mapRecordedRowToFrame(
     if (rule.target.startsWith("warnings.")) {
       const k = rule.target.slice("warnings.".length);
       warnings[k] = value as boolean | null;
-      warningTimestamps[k] = sampleTime;
+      if (value !== null) warningTimestamps[k] = sampleTime;
       if (rule.timestampColumn) hasIndWarnTs = true;
     } else if (rule.target.startsWith("doors.")) {
       const k = rule.target.slice("doors.".length);
       doors[k] = value as boolean | null;
-      doorTimestamps[k] = sampleTime;
+      if (value !== null) doorTimestamps[k] = sampleTime;
       if (rule.timestampColumn) hasIndDoorTs = true;
     } else if (rule.target.startsWith("trip.")) {
       const k = rule.target.slice("trip.".length);
       trip[k] = value as number | null;
-      tripTimestamps[k] = sampleTime;
+      if (value !== null) tripTimestamps[k] = sampleTime;
       if (rule.timestampColumn) hasIndTripTs = true;
     } else {
       (frame as Record<string, unknown>)[rule.target] = value;
-      signalTimestamps[rule.target] = sampleTime;
+      if (value !== null) signalTimestamps[rule.target] = sampleTime;
       if (rule.timestampColumn) hasIndSignalTs = true;
     }
   }
@@ -543,28 +543,22 @@ export function mapRecordedRowToFrame(
   if (Object.keys(warnings).length > 0) {
     frame.warnings = warnings;
     if (hasIndWarnTs) {
-      for (const k of WARNING_KEYS) warningTimestamps[k] ??= frameTime;
       frame.warningTimestamps = warningTimestamps;
     }
   }
   if (Object.keys(doors).length > 0) {
     frame.doors = doors;
     if (hasIndDoorTs) {
-      for (const k of DOOR_KEYS) doorTimestamps[k] ??= frameTime;
       frame.doorTimestamps = doorTimestamps;
     }
   }
   if (Object.keys(trip).length > 0) {
     frame.trip = trip;
     if (hasIndTripTs) {
-      for (const k of TRIP_KEYS) tripTimestamps[k] ??= frameTime;
       frame.tripTimestamps = tripTimestamps;
     }
   }
   if (hasIndSignalTs) {
-    for (const k of [...Object.keys(NUMERIC_SIGNAL_SPECS), ...Object.keys(ENUM_STALE_MS)]) {
-      signalTimestamps[k] ??= frameTime;
-    }
     frame.signalTimestamps = signalTimestamps;
   }
   if (Array.isArray(row["messages"])) {

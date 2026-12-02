@@ -64,6 +64,10 @@ export function TelemetryInspector({ telemetry, navigationEnabled = false, onNav
     category === "all"
       ? SIGNAL_CATALOG
       : SIGNAL_CATALOG.filter((item) => item.category === category);
+  const isCanReplay = telemetry.providerId.startsWith("recorded:can-replay:");
+  const calculatedCount = SIGNAL_CATALOG.filter(
+    (meta) => resolveSignal(telemetry, meta).derivation === "calculated",
+  ).length;
 
   return (
     <div className="space-y-3">
@@ -86,13 +90,21 @@ export function TelemetryInspector({ telemetry, navigationEnabled = false, onNav
       </div>
 
       <div className="text-[10px] cluster-mono text-muted-foreground flex justify-between">
-        <span>Showing {rows.length} measurements</span>
+        <span>
+          Showing {rows.length} · Calc: {calculatedCount}
+        </span>
         <span>Origin: {telemetry.dataOrigin.toUpperCase()}</span>
       </div>
 
       <div className="space-y-1.5" aria-label="Telemetry Signal Inspector List">
         {rows.map((meta) => {
           const sig = resolveSignal(telemetry, meta);
+          const sourceBadge =
+            sig.derivation === "calculated"
+              ? "CALCULATED"
+              : isCanReplay && sig.derivation === "decoded" && sig.status !== "missing"
+                ? "DECODED CAN"
+                : telemetry.dataOrigin;
           const statusColor =
             sig.status === "valid"
               ? "text-emerald-400"
@@ -111,8 +123,20 @@ export function TelemetryInspector({ telemetry, navigationEnabled = false, onNav
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 cluster-mono text-[10px] text-muted-foreground">
-                <span>
-                  {CLASS_LABEL[meta.classification]} · {telemetry.dataOrigin}
+                <span className="flex items-center gap-1.5">
+                  <span>{CLASS_LABEL[meta.classification]}</span>
+                  <span>·</span>
+                  <span
+                    className={
+                      sig.derivation === "calculated"
+                        ? "text-primary font-semibold"
+                        : isCanReplay && sig.status !== "missing"
+                          ? "text-emerald-400/90 font-semibold"
+                          : ""
+                    }
+                  >
+                    {sourceBadge}
+                  </span>
                 </span>
                 <span className={`font-bold uppercase ${statusColor}`}>{sig.status}</span>
               </div>

@@ -49,6 +49,7 @@ import {
   processTelemetryFrame,
   refreshTelemetryStaleness,
 } from "./validator";
+import { OfflineTripTracker } from "./trip-calculator";
 import { TelemetryWebSocketClient } from "./websocket-client";
 
 const WS_URL_STORAGE_KEY = "focus_cluster_ws_url";
@@ -211,6 +212,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
 
   const connectionStateRef = useRef<ConnectionState>("connected");
   const faultInjectionsRef = useRef<FaultInjections>({});
+  const tripTrackerRef = useRef<OfflineTripTracker>(new OfflineTripTracker());
   const telemetryRef = useRef<ProcessedTelemetry>(
     createEmptyProcessedTelemetry("simulator", "connected", 0),
   );
@@ -248,6 +250,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       benchTestingRef.current = false;
       setBenchTestingState(false);
       clearBenchControls();
+      tripTrackerRef.current.resetAll();
       const state = next === "websocket" ? "connecting" : "connected";
       connectionStateRef.current = state;
       telemetryRef.current = createEmptyProcessedTelemetry(next, state, Date.now());
@@ -308,7 +311,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
   );
 
   const ingestFrame = useCallback(
-    (frame: RawTelemetryFrame, activeSource: TelemetrySource) => {
+    (frame: RawTelemetryFrame, activeSource: TelemetrySource, recordingOffsetMs?: number) => {
       const now = Date.now();
       const processed = processTelemetryFrame(
         frame,
@@ -317,8 +320,44 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
         activeSource,
         connectionStateRef.current,
       );
-      const withStale = applyPerSignalStaleOverride(processed, now);
       const accepted = processed.rejectedFrameCount === telemetryRef.current.rejectedFrameCount;
+      let nextProcessed = processed;
+      if (accepted && processed.dataOrigin === "recorded") {
+        if (activeSource === "recorded" && recordingOffsetMs !== undefined) {
+          tripTrackerRef.current.recordSpeedSample(
+            recordingOffsetMs,
+            processed.speedMph.status === "valid" ? processed.speedMph.value : null,
+            processed.speedMph.updatedAt,
+            processed.ignitionStatus.status === "valid" ? processed.ignitionStatus.value : null,
+          );
+          nextProcessed = tripTrackerRef.current.applyToProcessed(processed, now);
+        } else if (activeSource === "websocket") {
+          if (processed.providerId !== telemetryRef.current.providerId) {
+            tripTrackerRef.current.resetAll();
+          }
+          if (
+            processed.tripSignals.tripAMiles.derivation === "calculated" &&
+            processed.tripSignals.tripAMiles.status === "valid" &&
+            processed.tripSignals.driveTimeSec.status === "valid"
+          ) {
+            tripTrackerRef.current.syncBackendCalculated(
+              processed.tripSignals.tripAMiles.value,
+              processed.tripSignals.driveTimeSec.value,
+              processed.tripSignals.tripAMiles.updatedAt,
+              processed.canDiagnostics?.elapsedMs ?? null,
+            );
+            nextProcessed = tripTrackerRef.current.applyToProcessed(processed, now);
+          } else if (processed.canDiagnostics) {
+            tripTrackerRef.current.syncBackendCalculated(
+              null,
+              null,
+              0,
+              processed.canDiagnostics.elapsedMs,
+            );
+          }
+        }
+      }
+      const withStale = applyPerSignalStaleOverride(nextProcessed, now);
       telemetryRef.current = withStale;
       setTelemetry(withStale);
       return accepted;
@@ -392,6 +431,16 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
 
   const resetTrip = useCallback(
     (which: "tripA" | "tripB") => {
+      if (
+        sourceRef.current === "recorded" ||
+        (sourceRef.current === "websocket" && telemetryRef.current.dataOrigin === "recorded")
+      ) {
+        tripTrackerRef.current.resetCounter(which);
+        const updated = tripTrackerRef.current.applyToProcessed(telemetryRef.current, Date.now());
+        telemetryRef.current = updated;
+        setTelemetry(updated);
+        return;
+      }
       if (!canInject()) return;
       simRef.current?.resetTrip(which);
     },
@@ -407,6 +456,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
   );
 
   const restartRecording = useCallback(() => {
+    tripTrackerRef.current.resetAll();
     recordingBaseMsRef.current = Date.now();
     setRecordingFrameIndex(0);
     setRecordingElapsedMs(0);
@@ -423,6 +473,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
       setRecordingName(preset.name);
       setRecordingError(null);
       setAutoMapSummary(null);
+      tripTrackerRef.current.resetAll();
       recordingBaseMsRef.current = Date.now();
       setRecordingFrameIndex(0);
       setRecordingElapsedMs(0);
@@ -438,6 +489,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
         setParsedRecording(parsed);
         setRecordingName(name);
         setRecordingError(null);
+        tripTrackerRef.current.resetAll();
         recordingBaseMsRef.current = Date.now();
         setRecordingFrameIndex(0);
         setRecordingElapsedMs(0);
@@ -470,6 +522,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
 
   const updateMappingConfig = useCallback((next: SignalMappingConfig) => {
     setMappingConfig(next);
+    tripTrackerRef.current.resetAll();
     recordingBaseMsRef.current = Date.now();
     setRecordingFrameIndex(0);
     setRecordingElapsedMs(0);
@@ -485,6 +538,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
         timestampFormat: auto.timestampConfig?.timestampFormat ?? prev.timestampFormat,
         rules: auto.rules,
       }));
+      tripTrackerRef.current.resetAll();
       recordingBaseMsRef.current = Date.now();
       setRecordingFrameIndex(0);
       setRecordingElapsedMs(0);
@@ -500,6 +554,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
 
     if (source === "recorded") {
       connectionStateRef.current = "connected";
+      tripTrackerRef.current.resetAll();
       telemetryRef.current = createEmptyProcessedTelemetry("recorded", "connected", Date.now());
       setTelemetry(telemetryRef.current);
       setWsStatusMessage(
@@ -529,7 +584,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
           now,
           recordingBaseMsRef.current,
         );
-        ingestFrame(frame, "recorded");
+        ingestFrame(frame, "recorded", recordingTimeline.offsets[idx] ?? currentElapsed);
         emittedIndex = idx;
         setRecordingFrameIndex(idx);
         const bucket = Math.floor(currentElapsed / 100);
@@ -560,6 +615,7 @@ export function TelemetryProvider({ children }: { children: ReactNode }) {
           elapsedMs = next.elapsedMs;
 
           if (next.wrapped) {
+            tripTrackerRef.current.resetAll();
             recordingBaseMsRef.current = Date.now();
           }
 

@@ -232,6 +232,7 @@ export function InstrumentCluster() {
             doors={telemetry.doors}
             messages={telemetry.messages}
             trip={telemetry.trip}
+            tripCounters={telemetry.tripCounters}
             tripMode={activeTripMode}
             onCycleTripMode={cycleTripMode}
             theme={theme}
