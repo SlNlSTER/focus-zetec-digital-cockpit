@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 from app.can.decoder import CanRecord, OfflineCanDecoder
+from app.can.log_importer import load_can_log
 from app.can.mapping_loader import MappingSet, load_mappings
 from app.can.signal_adapter import SignalAdapter
 from app.models import DataOrigin, TelemetryFrame
@@ -11,7 +12,7 @@ from .base import TelemetryProvider
 from .recorded import RecordedTelemetryProvider, SignalMappingConfig
 
 class CanReplayTelemetryProvider(TelemetryProvider):
-    def __init__(self, rows: list[dict], *, source_id="offline-can", loop=True, playback_rate=1.0, mappings: MappingSet | None = None):
+    def __init__(self, rows: list[dict] | list[CanRecord], *, source_id="offline-can", loop=True, playback_rate=1.0, mappings: MappingSet | None = None, initial_malformed: int = 0):
         if isinstance(playback_rate, bool) or not math.isfinite(playback_rate) or not 0.25 <= playback_rate <= 4:
             raise ValueError("CAN playback rate must be 0.25..4")
         if not isinstance(source_id, str) or not source_id.strip() or len(source_id) > 100:
@@ -19,9 +20,12 @@ class CanReplayTelemetryProvider(TelemetryProvider):
         self.source_id, self.loop, self.rate = source_id, loop, playback_rate
         self.mappings = mappings or load_mappings()
         self.decoder = OfflineCanDecoder(self.mappings)
-        self.malformed = 0
+        self.malformed = initial_malformed
         records = []
         for row in rows:
+            if isinstance(row, CanRecord):
+                records.append(row)
+                continue
             try:
                 records.append(CanRecord.parse(row))
             except (ValueError, TypeError):
@@ -49,12 +53,9 @@ class CanReplayTelemetryProvider(TelemetryProvider):
         self.pending_events = []
 
     @classmethod
-    def from_file(cls, path: Path, **kwargs):
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(payload, dict) or payload.get("format") != "focus-offline-can-recording" or type(payload.get("version")) is not int or payload.get("version") != 1 or not isinstance(payload.get("frames"), list):
-            raise ValueError("Expected focus-offline-can-recording version 1 frames")
-        # User-supplied origins are deliberately ignored: this provider is always recorded.
-        return cls(payload["frames"], source_id=payload.get("sourceId", path.stem), **kwargs)
+    def from_file(cls, path: Path, *, default_network: str = "can0", **kwargs):
+        records, source_id, malformed = load_can_log(path, default_network=default_network)
+        return cls(records, source_id=source_id, initial_malformed=malformed, **kwargs)
 
     @property
     def provider_id(self) -> str:

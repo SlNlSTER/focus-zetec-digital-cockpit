@@ -1,0 +1,8 @@
+# Preserve original vendor CAN mapping line endings and SHA-256 checksums across platforms.
+backend/app/can/mappings/*.json text eol=lf
+recordings/*.json text eol=lf
+recordings/*.csv text eol=lf
+recordings/*.log text eol=lf
+recordings/*.asc text eol=lf
+recordings/*.trc text eol=lf
+*.sh text eol=lf

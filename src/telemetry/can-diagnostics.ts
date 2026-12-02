@@ -2,6 +2,23 @@
 import type { DoorStatusState, ProcessedTelemetry, SignalKey, TripComputerData, WarningLightsState } from "./types";
 export type DefinitionStatus = "software_verified" | "unverified" | "unsupported" | "disabled";
 export type NavigationAction = "up" | "down" | "left" | "right" | "ok";
+export type MappingDiagnosticCategory =
+  | "active"
+  | "absent_supported"
+  | "stale"
+  | "invalid"
+  | "unverified"
+  | "unsupported"
+  | "disabled";
+export interface CanDiagnosticsSummary {
+  active: number;
+  absentSupported: number;
+  stale: number;
+  invalid: number;
+  unverified: number;
+  unsupported: number;
+  disabled: number;
+}
 export interface CanMappingEntry {
   key: string;
   network: "can0" | "can1";
@@ -78,10 +95,49 @@ export function mappingRuntimeStatus(entry: CanMappingEntry, telemetry: Processe
   }
   return entry.validity;
 }
+export function mappingDiagnosticCategory(entry: CanMappingEntry, telemetry?: ProcessedTelemetry): MappingDiagnosticCategory {
+  if (entry.definitionStatus === "unverified") return "unverified";
+  if (entry.definitionStatus === "unsupported") return "unsupported";
+  if (entry.definitionStatus === "disabled") return "disabled";
+  const runtime = telemetry ? mappingRuntimeStatus(entry, telemetry) : entry.validity;
+  if (runtime === "valid") return "active";
+  if (runtime === "stale") return "stale";
+  if (runtime === "invalid") return "invalid";
+  return "absent_supported";
+}
+export function mappingCategoryLabel(category: MappingDiagnosticCategory): string {
+  switch (category) {
+    case "active": return "Supported · active";
+    case "absent_supported": return "Supported · absent from recording";
+    case "stale": return "Supported · stale";
+    case "invalid": return "Supported · invalid";
+    case "unverified": return "Unverified · not decoded";
+    case "unsupported": return "Unsupported · excluded";
+    case "disabled": return "Disabled in vendor file";
+  }
+}
+export function summarizeCanDiagnostics(entries: CanMappingEntry[], telemetry?: ProcessedTelemetry): CanDiagnosticsSummary {
+  const summary: CanDiagnosticsSummary = { active: 0, absentSupported: 0, stale: 0, invalid: 0, unverified: 0, unsupported: 0, disabled: 0 };
+  for (const entry of entries) {
+    const category = mappingDiagnosticCategory(entry, telemetry);
+    if (category === "absent_supported") summary.absentSupported += 1;
+    else summary[category] += 1;
+  }
+  return summary;
+}
 export function filterCanEntries(entries: CanMappingEntry[], search: string, status: string, telemetry?: ProcessedTelemetry): CanMappingEntry[] {
   const term = search.trim().toLowerCase();
-  return entries.filter(e => (status === "all" || e.definitionStatus === status || (telemetry ? mappingRuntimeStatus(e, telemetry) : e.validity) === status) &&
-    `${e.name} ${e.key} ${e.target} ${e.unit} ${e.reason}`.toLowerCase().includes(term));
+  return entries.filter(e => {
+    const runtime = telemetry ? mappingRuntimeStatus(e, telemetry) : e.validity;
+    const category = mappingDiagnosticCategory(e, telemetry);
+    const matchesStatus =
+      status === "all" ||
+      e.definitionStatus === status ||
+      runtime === status ||
+      category === status ||
+      (status === "excluded_policy" && e.definitionStatus !== "software_verified");
+    return matchesStatus && `${e.name} ${e.key} ${e.target} ${e.unit} ${e.reason}`.toLowerCase().includes(term);
+  });
 }
 export function navigationTripIndex(index: number, action: NavigationAction, count: number): number {
   return (index + (action === "left" || action === "up" ? -1 : 1) + count) % count;

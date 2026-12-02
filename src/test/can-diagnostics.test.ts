@@ -1,5 +1,18 @@
+import { createElement } from "react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { filterCanEntries, localReplayNavigationAllowed, mappingRuntimeStatus, navigationTripIndex, parseCanDiagnostics, type CanDiagnostics } from "@/telemetry/can-diagnostics";
+import { CanMappingDiagnostics } from "@/components/cluster/CanMappingDiagnostics";
+import {
+  filterCanEntries,
+  localReplayNavigationAllowed,
+  mappingCategoryLabel,
+  mappingDiagnosticCategory,
+  mappingRuntimeStatus,
+  navigationTripIndex,
+  parseCanDiagnostics,
+  summarizeCanDiagnostics,
+  type CanDiagnostics,
+} from "@/telemetry/can-diagnostics";
 import { createEmptyProcessedTelemetry, processTelemetryFrame, refreshTelemetryStaleness } from "@/telemetry/validator";
 import type { RawTelemetryFrame } from "@/telemetry/types";
 const diagnostics: CanDiagnostics = {
@@ -69,5 +82,67 @@ describe("Offline CAN telemetry compatibility", () => {
     expect(navigationTripIndex(0,"up",4)).toBe(3);
     expect(navigationTripIndex(3,"right",4)).toBe(0);
     expect(navigationTripIndex(1,"ok",4)).toBe(2);
+  });
+  it("distinguishes unverified mappings from supported mappings absent from a recording", () => {
+    const mixed: CanDiagnostics = {
+      ...diagnostics,
+      definitionCount: 4,
+      entries: [
+        ...diagnostics.entries,
+        {
+          key: "can1.polledSignals.fuelPercentSmoothed",
+          network: "can1",
+          name: "fuelPercentSmoothed",
+          target: "fuelLevelPct",
+          unit: "%",
+          definitionStatus: "software_verified",
+          validity: "missing",
+          value: null,
+          timestamp: null,
+          reason: "Comment-backed offline interpretation; Zetec not verified",
+        },
+        {
+          key: "can0.broadcastSignals.boost_pressure",
+          network: "can0",
+          name: "boost_pressure",
+          target: "",
+          unit: "psi",
+          definitionStatus: "unsupported",
+          validity: "missing",
+          value: null,
+          timestamp: null,
+          reason: "Excluded performance / ST-RS feature",
+        },
+      ],
+    };
+    const telemetry = process(frame({ canDiagnostics: mixed }));
+    const summary = summarizeCanDiagnostics(mixed.entries, telemetry);
+    expect(summary).toEqual({
+      active: 1,
+      absentSupported: 1,
+      stale: 0,
+      invalid: 0,
+      unverified: 1,
+      unsupported: 1,
+      disabled: 0,
+    });
+    expect(mappingDiagnosticCategory(mixed.entries[2]!, telemetry)).toBe("absent_supported");
+    expect(mappingCategoryLabel("absent_supported")).toBe("Supported · absent from recording");
+    expect(mappingDiagnosticCategory(mixed.entries[1]!, telemetry)).toBe("unverified");
+    expect(mappingCategoryLabel("unverified")).toBe("Unverified · not decoded");
+    expect(filterCanEntries(mixed.entries, "", "absent_supported", telemetry).map(e => e.name)).toEqual(["fuelPercentSmoothed"]);
+    expect(filterCanEntries(mixed.entries, "", "unverified", telemetry).map(e => e.name)).toEqual(["headlampSwitch"]);
+    expect(filterCanEntries(mixed.entries, "", "excluded_policy", telemetry).map(e => e.name)).toEqual(["headlampSwitch", "boost_pressure"]);
+
+    render(createElement(CanMappingDiagnostics, { telemetry }));
+    expect(screen.getByText(/1 active · 1 supported \(absent from recording\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 unverified · 1 unsupported · 0 disabled/i)).toBeInTheDocument();
+    expect(screen.getByText(/Supported · absent from recording · ts:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Unverified · not decoded · ts:/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Filter CAN mappings"), { target: { value: "absent_supported" } });
+    expect(screen.getByText("1 matching definitions")).toBeInTheDocument();
+    expect(screen.getByText("fuelPercentSmoothed")).toBeInTheDocument();
+    expect(screen.queryByText("headlampSwitch")).not.toBeInTheDocument();
   });
 });

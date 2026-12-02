@@ -1,0 +1,399 @@
+{
+  "format": "focus-offline-can-recording",
+  "version": 1,
+  "sourceId": "synthetic-focus-can-missing-scenario",
+  "description": "Synthetic offline CAN bench test for deliberate missing-data, unverified-definition, and invalid-record handling. Only RPM, speed, barometric pressure, ignition and doors are populated; fuel, range, outside temperature and warnings are deliberately absent. Synthetic data only; Zetec compatibility unverified.",
+  "frames": [
+    {
+      "timestampMs": 0,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 01 A9 00 00"
+    },
+    {
+      "timestampMs": 0,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 00 00"
+    },
+    {
+      "timestampMs": 0,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 250,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 01 BD 00 00"
+    },
+    {
+      "timestampMs": 250,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 00 A1"
+    },
+    {
+      "timestampMs": 500,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 01 D1 00 00"
+    },
+    {
+      "timestampMs": 500,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 01 42"
+    },
+    {
+      "timestampMs": 500,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 750,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 01 E5 00 00"
+    },
+    {
+      "timestampMs": 750,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 01 E3"
+    },
+    {
+      "timestampMs": 1000,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 01 F9 00 00"
+    },
+    {
+      "timestampMs": 1000,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 02 84"
+    },
+    {
+      "timestampMs": 1000,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 1000,
+      "network": "can1",
+      "id": "0x1A0",
+      "data": "40 00 00 00 00 00 00 00"
+    },
+    {
+      "timestampMs": 1250,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 0D 00 00"
+    },
+    {
+      "timestampMs": 1250,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 03 25"
+    },
+    {
+      "timestampMs": 1500,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 21 00 00"
+    },
+    {
+      "timestampMs": 1500,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 03 C6"
+    },
+    {
+      "timestampMs": 1500,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 1750,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 35 00 00"
+    },
+    {
+      "timestampMs": 1750,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 04 67"
+    },
+    {
+      "timestampMs": 2000,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 49 00 00"
+    },
+    {
+      "timestampMs": 2000,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 05 07"
+    },
+    {
+      "timestampMs": 2000,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 2250,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 5D 00 00"
+    },
+    {
+      "timestampMs": 2250,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 05 A8"
+    },
+    {
+      "timestampMs": 2500,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 71 00 00"
+    },
+    {
+      "timestampMs": 2500,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 06 49"
+    },
+    {
+      "timestampMs": 2500,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 2750,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 85 00 00"
+    },
+    {
+      "timestampMs": 2750,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 06 EA"
+    },
+    {
+      "timestampMs": 3000,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 99 00 00"
+    },
+    {
+      "timestampMs": 3000,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 07 8B"
+    },
+    {
+      "timestampMs": 3000,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 3000,
+      "network": "can0",
+      "id": "0x2F0",
+      "data": "00 00 00 00 00 91 00 00",
+      "valid": false
+    },
+    {
+      "timestampMs": 3250,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 AD 00 00"
+    },
+    {
+      "timestampMs": 3250,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 08 2C"
+    },
+    {
+      "timestampMs": 3500,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 C1 00 00"
+    },
+    {
+      "timestampMs": 3500,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 08 CD"
+    },
+    {
+      "timestampMs": 3500,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 3750,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 D5 00 00"
+    },
+    {
+      "timestampMs": 3750,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 09 6E"
+    },
+    {
+      "timestampMs": 4000,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 E9 00 00"
+    },
+    {
+      "timestampMs": 4000,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0A 0F"
+    },
+    {
+      "timestampMs": 4000,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 4250,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 02 FD 00 00"
+    },
+    {
+      "timestampMs": 4250,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0A B0"
+    },
+    {
+      "timestampMs": 4500,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 03 11 00 00"
+    },
+    {
+      "timestampMs": 4500,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0B 51"
+    },
+    {
+      "timestampMs": 4500,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 4750,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 03 25 00 00"
+    },
+    {
+      "timestampMs": 4750,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0B F2"
+    },
+    {
+      "timestampMs": 5000,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 03 39 00 00"
+    },
+    {
+      "timestampMs": 5000,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0C 93"
+    },
+    {
+      "timestampMs": 5000,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 5250,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 03 4D 00 00"
+    },
+    {
+      "timestampMs": 5250,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0D 34"
+    },
+    {
+      "timestampMs": 5500,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 03 61 00 00"
+    },
+    {
+      "timestampMs": 5500,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0D D5"
+    },
+    {
+      "timestampMs": 5500,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    },
+    {
+      "timestampMs": 5750,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 03 75 00 00"
+    },
+    {
+      "timestampMs": 5750,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0E 75"
+    },
+    {
+      "timestampMs": 6000,
+      "network": "can0",
+      "id": "0x90",
+      "data": "00 00 CA 00 03 89 00 00"
+    },
+    {
+      "timestampMs": 6000,
+      "network": "can0",
+      "id": "0x130",
+      "data": "00 00 00 00 00 00 0F 16"
+    },
+    {
+      "timestampMs": 6000,
+      "network": "can1",
+      "id": "0x80",
+      "data": "00 00 07 3F 00 00 00 00"
+    }
+  ]
+}

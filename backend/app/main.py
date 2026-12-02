@@ -16,13 +16,15 @@ logger = logging.getLogger("telemetry")
 DEFAULT_ORIGINS = [f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in (8080, 5173, 4173)]
 RECORDINGS_DIR = Path(__file__).resolve().parents[2] / "recordings"
 ALLOWED_RECORDING_EXTENSIONS = {".csv", ".json"}
+ALLOWED_CAN_RECORDING_EXTENSIONS = {".json", ".log", ".asc", ".trc", ".csv"}
 
-def _resolve_recording_path(recording: str) -> Path:
+def _resolve_recording_path(recording: str, *, allowed_extensions: set[str] | None = None) -> Path:
     if not recording or Path(recording).name != recording or "/" in recording or "\\" in recording or ".." in recording:
         raise ValueError(f"Invalid recording filename: {recording}")
     recordings_root = RECORDINGS_DIR.resolve()
     candidate = (recordings_root / recording).resolve()
-    if candidate.parent != recordings_root or candidate.suffix.lower() not in ALLOWED_RECORDING_EXTENSIONS:
+    extensions = ALLOWED_RECORDING_EXTENSIONS if allowed_extensions is None else allowed_extensions
+    if candidate.parent != recordings_root or candidate.suffix.lower() not in extensions:
         raise ValueError(f"Recording not permitted: {recording}")
     if not candidate.is_file():
         raise ValueError(f"Recording not found: {recording}")
@@ -43,9 +45,7 @@ def create_provider(
     if selected_provider == "can-replay":
         if not selected_recording:
             raise ValueError("CAN replay requires an explicit offline recording")
-        candidate = _resolve_recording_path(selected_recording.strip())
-        if candidate.suffix.lower() != ".json":
-            raise ValueError("CAN replay requires JSON event records")
+        candidate = _resolve_recording_path(selected_recording.strip(), allowed_extensions=ALLOWED_CAN_RECORDING_EXTENSIONS)
         return CanReplayTelemetryProvider.from_file(candidate, loop=loop, playback_rate=playback_rate)
     if selected_recording:
         candidate = _resolve_recording_path(selected_recording.strip())

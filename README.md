@@ -424,8 +424,25 @@ Place CAN recordings in the existing root `recordings/` directory. This new prov
 Start the existing backend normally and select:
 
 ```text
-ws://127.0.0.1:8765/ws/telemetry?provider=can-replay&recording=focus-can-synthetic.json&rate=1&loop=true
+ws://127.0.0.1:8765/ws/telemetry?provider=can-replay&recording=focus-can-comprehensive-120s.json&rate=1&loop=true
 ```
+
+Available offline synthetic CAN recordings in `recordings/` (all strictly synthetic; Zetec vehicle compatibility remains unverified):
+
+- `focus-can-comprehensive-120s.json` — 120-second comprehensive synthetic drive exercising all 33 software-tested definitions (startup/prove-out, acceleration, 60 MPH cruise, deceleration/braking, stop/idle, fuel/range, coolant, ambient temp, doors/boot, turn indicators, high beam, cruise control, supported warnings, and prerecorded steering-wheel navigation) with refresh intervals kept below staleness thresholds.
+- `focus-can-synthetic.json` — original 4-second synthetic recording preserved for regression testing.
+- `focus-can-missing-synthetic.json` — deliberate missing-data, unverified-definition, and invalid-record test scenario.
+- `focus-can-stale-synthetic.json` — deliberate stale-data scenario where RPM and speed stop refreshing after 2 seconds while coolant, fuel, range, and ignition continue refreshing through 8 seconds.
+
+Common prerecorded CAN log formats are also supported offline under `recordings/` with `provider=can-replay`:
+
+- Native JSON (`focus-offline-can-recording` v1, `.json`)
+- SocketCAN `candump -L` (`.log`)
+- Vector ASC (`.asc`, channels `1` → `can0`, `2` → `can1`)
+- PCAN-View trace v1.1 / v2.0 (`.trc`)
+- Tabular CAN CSV (`.csv`, e.g. SavvyCAN or generic `timestamp_ms,network,id,data` logs; ordinary FORScan telemetry CSVs remain rejected by `can-replay` and continue using the default CSV provider)
+
+`.gitattributes` pins LF line endings for `backend/app/can/mappings/*.json` so Windows checkouts preserve the original mapping files' SHA-256 checksums.
 
 `provider=can-replay` is explicit; ordinary `?recording=...csv/json` retains its previous behavior. `rate` supports 0.25–4, including 0.5/1/2; `loop=false` holds final samples with their original ages so they become stale. Read-only policy, origin validation, four-connection cap, filename traversal protection and localhost binding are unchanged. `/health` reports the default environment-selected provider, not a separate WebSocket client's query-selected provider.
 
@@ -440,7 +457,7 @@ bunx vitest run --maxWorkers=2
 
 # Select recorded CAN as the default backend provider:
 $env:TELEMETRY_PROVIDER = "can-replay"
-$env:TELEMETRY_RECORDING = "focus-can-synthetic.json"
+$env:TELEMETRY_RECORDING = "focus-can-comprehensive-120s.json"
 backend\.venv\Scripts\python.exe backend\run.py
 
 # In a second PowerShell window:
@@ -453,7 +470,7 @@ For the existing single-command production kiosk launcher, after preparing the p
 
 ```powershell
 $env:TELEMETRY_PROVIDER = "can-replay"
-powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\start-windows.ps1 -Recording focus-can-synthetic.json -Rate 1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\start-windows.ps1 -Recording focus-can-comprehensive-120s.json -Rate 1
 # Clean stop from another PowerShell window:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\start-windows.ps1 -Stop
 # Remove the new default when returning to standard simulated/CSV modes:

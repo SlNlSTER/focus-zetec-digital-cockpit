@@ -33,7 +33,7 @@ def validate_recording(root: Path, filename: str | None) -> None:
         raise ValueError("Recording must be a filename inside recordings/, not a path")
     folder = (root / "recordings").resolve()
     path = (folder / filename).resolve()
-    if path.parent != folder or path.suffix.lower() not in {".csv", ".json"} or not path.is_file():
+    if path.parent != folder or path.suffix.lower() not in {".csv", ".json", ".log", ".asc", ".trc"} or not path.is_file():
         raise ValueError(f"Recording unavailable or not permitted: {filename}")
 
 
