@@ -46,10 +46,12 @@ function formatClock(date: Date): string {
 }
 
 function formatDuration(totalSec: number | null): string {
-  if (totalSec === null) return "--:--";
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  if (totalSec === null || !Number.isFinite(totalSec) || totalSec < 0) return "--:--:--";
+  const seconds = Math.floor(totalSec);
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  return [h, m, s].map((part) => String(part).padStart(2, "0")).join(":");
 }
 
 export const CenterMfd = memo(function CenterMfd({
