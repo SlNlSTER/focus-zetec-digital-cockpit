@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { useTelemetry } from "@/telemetry/provider";
 import type { ClusterTheme, TripMode } from "@/telemetry/types";
+import { localReplayNavigationAllowed, navigationTripIndex, type NavigationAction } from "@/telemetry/can-diagnostics";
 import { CenterMfd } from "./CenterMfd";
 import { DeveloperPanel } from "./DeveloperPanel";
 import { SpeedometerGauge } from "./SpeedometerGauge";
@@ -21,7 +22,8 @@ const THEME_KEYS: Record<string, ClusterTheme> = {
 };
 
 export function InstrumentCluster() {
-  const { telemetry, theme, setTheme, source } = useTelemetry();
+  const { telemetry, theme, setTheme, source, wsUrl } = useTelemetry();
+  const [navigationEnabled, setNavigationEnabled] = useState(false);
   const [telemetryStarted, setTelemetryStarted] = useState(false);
   const [scale, setScale] = useState(1);
   const [devOpen, setDevOpen] = useState(false);
@@ -31,6 +33,9 @@ export function InstrumentCluster() {
   const [sweepProgress, setSweepProgress] = useState<number | null>(0);
   const [lampCheck, setLampCheck] = useState(true);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const navigationEvents = useRef(new Set<string>());
+  const previousNavigationSequence = useRef<number | null>(null);
+  const previousNavigationProvider = useRef("");
 
   // Wait for an accepted frame, not merely an open socket. After startup, retain
   // the dashboard on disconnect so stale/missing states stay visible during recovery.
@@ -101,11 +106,31 @@ export function InstrumentCluster() {
     setTripModeIndex((i) => (i + 1) % TRIP_MODES.length);
   }, []);
 
+  const navigateOffline = useCallback((action: NavigationAction) => {
+    setTripModeIndex(index => navigationTripIndex(index, action, TRIP_MODES.length));
+  }, []);
+
+  useEffect(() => {
+    if (previousNavigationProvider.current !== telemetry.providerId ||
+      (telemetry.lastSequence !== null && previousNavigationSequence.current !== null && telemetry.lastSequence < previousNavigationSequence.current)) {
+      navigationEvents.current.clear();
+    }
+    previousNavigationProvider.current = telemetry.providerId;
+    previousNavigationSequence.current = telemetry.lastSequence;
+    for (const event of telemetry.canDiagnostics?.events ?? []) {
+      const identity = `${event.id}:${event.timestamp}`;
+      if (navigationEvents.current.has(identity)) continue;
+      navigationEvents.current.add(identity);
+      if (localReplayNavigationAllowed(navigationEnabled, telemetry.providerId, telemetry.dataOrigin, wsUrl)) navigateOffline(event.action);
+    }
+    if (navigationEvents.current.size > 1024) navigationEvents.current = new Set([...navigationEvents.current].slice(-512));
+  }, [telemetry.canDiagnostics, telemetry.lastSequence, telemetry.providerId, telemetry.dataOrigin, navigationEnabled, wsUrl, navigateOffline]);
+
   // Keyboard shortcuts for bench testing without cluttering cluster UI
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || target?.closest("input, textarea, select, button, [contenteditable=true]")) return;
       const key = e.key.toLowerCase();
       if (key === "d") {
         setDevOpen((prev) => !prev);
@@ -113,13 +138,16 @@ export function InstrumentCluster() {
         cycleTripMode();
       } else if (key === "r") {
         replayStartup();
+      } else if (key === "arrowleft" || key === "arrowup" || key === "arrowright" || key === "arrowdown" || key === "enter") {
+        e.preventDefault();
+        navigateOffline(key === "enter" ? "ok" : key.slice(5) as NavigationAction);
       } else if (THEME_KEYS[key]) {
         setTheme(THEME_KEYS[key]);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [cycleTripMode, replayStartup, setTheme]);
+  }, [cycleTripMode, replayStartup, setTheme, navigateOffline]);
 
   // Only the main-display summary excludes hidden signals; inspector/provider counts stay intact.
   // shiftHint has no independently counted signal record in the telemetry schema.
@@ -246,6 +274,8 @@ export function InstrumentCluster() {
         open={devOpen}
         onClose={() => setDevOpen(false)}
         onReplayStartup={replayStartup}
+        navigationEnabled={navigationEnabled}
+        onNavigationEnabledChange={setNavigationEnabled}
       />
     </main>
   );

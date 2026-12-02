@@ -1,3 +1,5 @@
+import type { CanDiagnostics } from "./can-diagnostics";
+
 export type SignalStatus = "valid" | "stale" | "invalid" | "missing";
 
 export type DataOrigin = "simulated" | "recorded" | "vehicle" | "unknown";
@@ -109,6 +111,7 @@ export interface TripComputerData {
 }
 
 export interface RawTelemetryFrame {
+  canDiagnostics?: unknown;
   signalTimestamps?: unknown;
   signalValidity?: unknown;
   warningTimestamps?: unknown;
@@ -148,6 +151,7 @@ export interface RawTelemetryFrame {
 export type TelemetryHealth = "healthy" | "degraded" | "fault" | "disconnected";
 
 export interface ProcessedTelemetry {
+  canDiagnostics: CanDiagnostics | null;
   speedMph: SignalValue<number>;
   rpm: SignalValue<number>;
   boostPsi: SignalValue<number>;

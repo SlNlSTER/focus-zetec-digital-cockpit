@@ -1,3 +1,4 @@
+import { parseCanDiagnostics } from "./can-diagnostics";
 import {
   DOOR_KEYS,
   WARNING_KEYS,
@@ -219,6 +220,7 @@ export function createEmptyProcessedTelemetry(
         : "browser-simulated-ecoboost";
   return {
     speedMph: emptySignal(),
+    canDiagnostics: null,
     rpm: emptySignal(),
     boostPsi: emptySignal(),
     coolantTempC: emptySignal(),
@@ -495,6 +497,14 @@ export function processTelemetryFrame(
   return summarize({
     ...prev,
     ...numeric,
+    canDiagnostics:
+      dataOrigin === "recorded" && typeof frame["providerId"] === "string" && frame["providerId"].startsWith("recorded:can-replay:")
+        ? frame["canDiagnostics"] === null || frame["canDiagnostics"] === undefined
+          ? frame["providerId"] === prev.providerId && prev.canDiagnostics
+            ? { ...prev.canDiagnostics, events: [] }
+            : null
+          : parseCanDiagnostics(frame["canDiagnostics"], frameTime)
+        : null,
     gear,
     ignitionStatus,
     headlightStatus,

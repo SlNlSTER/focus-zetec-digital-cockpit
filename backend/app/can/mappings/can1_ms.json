@@ -1,0 +1,933 @@
+{
+  "meta": {
+    "format": "dcv2-can-mapping",
+    "version": 1,
+    "vehicle": "Ford Focus ST/RS MK3/3.5",
+    "bus": "can1 - MS-CAN @ 125kbps",
+    "description": "Body/lighting signals: turn signals, headlights, fog lights, etc."
+  },
+
+  "broadcastSignals": {
+    "powerModeSupervisor": {
+      "id": "0x80",
+      "dlc": 8,
+      "startBit": 16,
+      "bitLength": 4,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "valueMap": {
+        "0": "AllModulesAsleep",
+        "1": "ModulesGoingToSleep",
+        "2": "EngineOffModulesStillAwake",
+        "3": "JustTurnedOff",
+        "4": "Accessory",
+        "5": "PostIgnition",
+        "6": "IgnitionOn",
+        "7": "Running",
+        "9": "Cranking"
+      },
+      "comment": "MS-CAN: Power mode from BCM at 0x080. Byte 2, bits 0-3 (lower 4 bits, little-endian bit 16-19): 0=sleep, 2=awake, 3=just off, 6=ignition, 7=running"
+    },
+    "odometer": {
+      "id": "0x2C0",
+      "dlc": 8,
+      "startBit": 40,
+      "bitLength": 24,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "km",
+      "comment": "MS-CAN: Bytes 5-7 from 0x2C0, odometer in km"
+    },
+    "rainLight": {
+      "id": "0x2C0",
+      "dlc": 8,
+      "startBit": 24,
+      "bitLength": 4,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "valueMap": {
+        "0": "rainOff_ambientOff",
+        "4": "rainOff_ambientOn",
+        "8": "rainOn_ambientOff",
+        "12": "rainOn_ambientOn"
+      },
+      "comment": "MS-CAN: ID 0x2C0 Byte 3 bit 3 - Rain/Light sensor toggle from IPC (bit 2 = ambient light). Confirm: 0x270 byte 0 high nibble 3=on, 1=off"
+    },
+    "ambientLight": {
+      "id": "0x2C0",
+      "dlc": 8,
+      "startBit": 24,
+      "bitLength": 4,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "valueMap": {
+        "0": "rainOff_ambientOff",
+        "4": "rainOff_ambientOn",
+        "8": "rainOn_ambientOff",
+        "12": "rainOn_ambientOn"
+      },
+      "comment": "MS-CAN: ID 0x2C0 Byte 3 bit 2 - RS ambient lighting (red only) toggle from IPC (bit 3 = rain light). Confirm: 0x270 byte 0 low nibble C=on, 4=off. Handled by IpcSettingsController."
+    },
+    "autoHeadlampDelay": {
+      "id": "0x2C0",
+      "dlc": 8,
+      "startBit": 32,
+      "bitLength": 8,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "valueMap": {
+        "7": "manual",
+        "15": "20sec",
+        "23": "40sec",
+        "31": "60sec"
+      },
+      "comment": "MS-CAN: ID 0x2C0 Byte 4 - Auto headlamp delay setting from IPC. 0x07=manual, 0x0F=20s, 0x17=40s, 0x1F=60s"
+    },
+    "clockHour": {
+      "id": "0x230",
+      "dlc": 8,
+      "startBit": 40,
+      "bitLength": 8,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "hour",
+      "comment": "MS-CAN: Byte 5, clock hour in 24-hour format (0-23)"
+    },
+    "clockMinute": {
+      "id": "0x230",
+      "dlc": 8,
+      "startBit": 48,
+      "bitLength": 8,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "minute",
+      "comment": "MS-CAN: Byte 6, clock minute (0-59)"
+    },
+    "ambientTemp": {
+      "id": "0x1A4",
+      "dlc": 8,
+      "startBit": 32,
+      "bitLength": 8,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 0.25,
+      "offset": 0.0,
+      "unit": "C",
+      "comment": "MS-CAN: ID 0x1A4 Byte 4, ambient temperature in Celsius. UNSIGNED: raw * 0.25 = °C. Range: 0°C to 63.75°C."
+    },
+    "tire_pressure_lf": {
+      "id": "0x340",
+      "dlc": 8,
+      "startBit": 16,
+      "bitLength": 8,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "psi",
+      "comment": "MS-CAN: ID 0x340 Byte 2, Left Front tire pressure in PSI"
+    },
+    "tire_pressure_rf": {
+      "id": "0x340",
+      "dlc": 8,
+      "startBit": 24,
+      "bitLength": 8,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "psi",
+      "comment": "MS-CAN: ID 0x340 Byte 3, Right Front tire pressure in PSI"
+    },
+    "tire_pressure_lr": {
+      "id": "0x340",
+      "dlc": 8,
+      "startBit": 32,
+      "bitLength": 8,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "psi",
+      "comment": "MS-CAN: ID 0x340 Byte 4, Left Rear tire pressure in PSI"
+    },
+    "tire_pressure_rr": {
+      "id": "0x340",
+      "dlc": 8,
+      "startBit": 40,
+      "bitLength": 8,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "psi",
+      "comment": "MS-CAN: ID 0x340 Byte 5, Right Rear tire pressure in PSI"
+    },
+    "hillStartAssist": {
+      "id": "0x0A0",
+      "dlc": 8,
+      "startBit": 36,
+      "bitLength": 4,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "valueMap": {
+        "9": "off",
+        "10": "on"
+      },
+      "comment": "MS-CAN: ID 0x0A0 Byte 4 high nibble - Hill Start Assist setting from IPC. 0x9_=off, 0xA_=on"
+    },
+    "hillStartAssistAbs": {
+      "id": "0x110",
+      "dlc": 8,
+      "startBit": 36,
+      "bitLength": 4,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "valueMap": {
+        "10": "off",
+        "12": "on"
+      },
+      "comment": "MS-CAN: ID 0x110 Byte 4 high nibble - Hill Start Assist confirmation from ABS. 0xA_=off, 0xC_=on"
+    },
+    "doorStatus": {
+      "id": "0x80",
+      "dlc": 8,
+      "startBit": 24,
+      "bitLength": 4,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bitmask",
+      "valueMap": {
+        "15": "AllClosed",
+        "14": "Driver",
+        "13": "Passenger",
+        "12": "Driver+Passenger",
+        "11": "LeftRear",
+        "10": "Driver+LeftRear",
+        "9": "Passenger+LeftRear",
+        "8": "Driver+Passenger+LeftRear",
+        "7": "RightRear",
+        "6": "Driver+RightRear",
+        "5": "Passenger+RightRear",
+        "4": "Driver+Passenger+RightRear",
+        "3": "LeftRear+RightRear",
+        "2": "Driver+LeftRear+RightRear",
+        "1": "Passenger+LeftRear+RightRear",
+        "0": "AllOpen"
+      },
+      "comment": "MS-CAN: ID 0x080 Byte 3 lower nibble - door status. Bitmask where 0=open: bit0=driver, bit1=pass, bit2=LR, bit3=RR"
+    },
+    "hoodTrunkStatus": {
+      "id": "0x80",
+      "dlc": 8,
+      "startBit": 28,
+      "bitLength": 4,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bitmask",
+      "valueMap": {
+        "0": "Hood+Trunk",
+        "1": "Hood",
+        "2": "Trunk",
+        "3": "AllClosed"
+      },
+      "comment": "MS-CAN: ID 0x080 Byte 3 upper nibble - hood/trunk status"
+    },
+    "parkingBrakeOn": {
+      "id": "0x240",
+      "dlc": 8,
+      "startBit": 31,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: Byte 3, bit 7 - 0x40=OFF, 0xC0=ON"
+    },
+    "awdFaultFlag": {
+      "id": "0x240",
+      "dlc": 8,
+      "startBit": 0,
+      "bitLength": 2,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "comment": "MS-CAN: 0x240 byte 0 bits 0-1 - 3 = AWD fault (IPC 'AWD' message, B3). B2=OK, B0=AWD module offline; B1/B4 ignored by IPC"
+    },
+    "ccStatus": {
+      "id": "0x20",
+      "dlc": 8,
+      "startBit": 0,
+      "bitLength": 8,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "valueMap": {
+        "2": "OffLimited",
+        "3": "Off",
+        "14": "StandbyLimited",
+        "15": "Standby",
+        "7": "OnActive",
+        "35": "Paused",
+        "43": "Transitional"
+      },
+      "comment": "MS-CAN: 0x020 byte 0 - CC status. 0x02=OffLimited (ABS fault), 0x03=Off, 0x0E=StandbyLimited (ABS fault), 0x0F=Standby, 0x07=Active, 0x23=Paused, 0x2B=Transitional"
+    },
+    "ccSetSpeedKph": {
+      "id": "0x3A",
+      "dlc": 8,
+      "startBit": 40,
+      "bitLength": 8,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 0.5,
+      "offset": 0.0,
+      "unit": "kph",
+      "comment": "MS-CAN: 0x03A byte 5 - CC set speed low 8 bits, scale 0.5 (combine with ccSetSpeedHighBit for >79 mph)"
+    },
+    "ccSetSpeedHighBit": {
+      "id": "0x3A",
+      "dlc": 8,
+      "startBit": 32,
+      "bitLength": 1,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bit",
+      "comment": "MS-CAN: 0x03A byte 4 bit 0 - CC set speed high bit (9th bit for >79 mph support)"
+    },
+    "leftTurnSignal": {
+      "id": "0x3A",
+      "dlc": 8,
+      "startBit": 10,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: Byte 1, bit 2 (0x04)"
+    },
+    "rightTurnSignal": {
+      "id": "0x3A",
+      "dlc": 8,
+      "startBit": 11,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: Byte 1, bit 3 (0x08)"
+    },
+    "reverseSwitch": {
+      "id": "0x3A",
+      "dlc": 8,
+      "startBit": 37,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: Byte 4, bit 5 - 0x80=not reverse (0), 0xA0=reverse (1)"
+    },
+    "keyNotInVehicle": {
+      "id": "0x100",
+      "dlc": 8,
+      "startBit": 15,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: ID 0x100 Byte 1, bit 7 - 0x0F=key OK, 0x8F=key NOT detected"
+    },
+    "keyFobBatteryLow": {
+      "id": "0x80",
+      "dlc": 8,
+      "startBit": 7,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: ID 0x080 Byte 0, bit 7 (MSB) - 0=battery OK, 1=battery LOW"
+    },
+    "brakeFluidLow": {
+      "id": "0x290",
+      "dlc": 8,
+      "startBit": 4,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: ID 0x290 Byte 0, bit 4 - 0x98=OK (bit set), 0x88=LOW (bit clear, inverted in code)"
+    },
+    "lowBeamOn": {
+      "id": "0x80",
+      "dlc": 8,
+      "startBit": 15,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: Byte 1, bit 7 (0x80)"
+    },
+    "highBeamOn": {
+      "id": "0x1A8",
+      "dlc": 8,
+      "startBit": 8,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: Byte 1, bit 0 (high beam indicator)"
+    },
+    "headlampSwitch": {
+      "id": "0x1B0",
+      "dlc": 8,
+      "startBit": 40,
+      "bitLength": 8,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "enum",
+      "comment": "MS-CAN: 0x1B0 byte 5 (bits 6-7 used in code) - headlamp switch position. 0x0_ = Off, 0x4_ = Parking, 0x8_ = On, 0xC_ = Auto."
+    },
+    "stalkLampsOn": {
+      "id": "0x1E0",
+      "dlc": 8,
+      "startBit": 7,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: 0x1E0 byte 0 bit 7 (0x42 -> 0xC2) - lamps switched on with the stalk while the car is off. Not set by door-open."
+    },
+    "fogLightOn": {
+      "id": "0x1B0",
+      "dlc": 8,
+      "startBit": 20,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: Byte 3 (index 2), bit 4 (0x10)"
+    },
+    "batteryIndicator": {
+      "id": "0x300",
+      "dlc": 8,
+      "startBit": 10,
+      "bitLength": 4,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: Battery/charging system fault indicator - State Encoded Data",
+      "valueMap": {
+        "0x0": "NoFault",
+        "0x1": "AlternatorFault_Mechanical",
+        "0x2": "AlternatorFault_Electrical",
+        "0x3": "AlternatorFault_Temperature",
+        "0x4": "AlternatorFault_Communication",
+        "0x5": "Overvoltage",
+        "0x6": "LowBattery1",
+        "0x7": "LowBattery2",
+        "0x8": "LowBatteryDuringRunning",
+        "0x9": "BatteryMonitoringSensorFault",
+        "0xA": "VoltageQualityModuleFault",
+        "0xB": "LowSupportBatteryDuringRunning",
+        "0xC": "BatteryControlSwitchFault"
+      }
+    },
+    "airbagIndicatorRequest": {
+      "id": "0x040",
+      "dlc": 8,
+      "startBit": 23,
+      "bitLength": 8,
+      "endian": "motorola",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "enum",
+      "comment": "MS-CAN: 0x040 byte 2 full-byte state. 0x80=normal/empty, 0x40=passenger occupied, 0xC0/0xD0=airbag indicator (bulb-check sweep). C++ lights the icon when (byte2 & 0xC0)==0xC0 (top two bits set), so passenger occupancy (0x40) never false-triggers it (confirmed 2026-09-14 empty-vs-occupied capture).",
+      "valueMap": {
+        "0x80": "NormalEmpty",
+        "0x40": "PassengerOccupied",
+        "0xC0": "IndicatorOn",
+        "0xD0": "IndicatorOn2"
+      }
+    },
+    "passengerOccupant": {
+      "id": "0x040",
+      "dlc": 8,
+      "startBit": 23,
+      "bitLength": 8,
+      "endian": "motorola",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "enum",
+      "comment": "MS-CAN: 0x040 byte 2 passenger occupancy. 0x80=empty, 0x40=occupied, 0xC0=bulb-check. Decoded/available; not yet consumed by a QML property.",
+      "valueMap": {
+        "0x80": "Empty",
+        "0x40": "Occupied",
+        "0xC0": "BulbCheck"
+      }
+    },
+    "_airbag_435_NOTE": {
+      "_comment": "RESTORED 2026-09-14 as decoded data only. These per-zone SRS status signals are NOT wired into the airbag indicator yet: passenger-zone status tracks occupancy by design (passenger airbag suppression), so OR-ing it into the lamp would re-trigger on occupancy. Wire genuine faults (value 0x7) in only after verifying real airbag-fault behavior via an airbag-unplug capture."
+    },
+    "airbagDriverSteering": {
+      "id": "0x435",
+      "dlc": 8,
+      "startBit": 3,
+      "bitLength": 3,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: Driver steering wheel airbag status",
+      "valueMap": {
+        "0x0": "NoEvent",
+        "0x1": "Deployed",
+        "0x2": "NotDeployed",
+        "0x3": "Unused_1",
+        "0x4": "Unused_2",
+        "0x5": "Unused_3",
+        "0x6": "NotSupported",
+        "0x7": "Fault"
+      }
+    },
+    "airbagDriverSeat": {
+      "id": "0x435",
+      "dlc": 8,
+      "startBit": 8,
+      "bitLength": 3,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: Driver seat airbag status",
+      "valueMap": {
+        "0x0": "NoEvent",
+        "0x1": "Deployed",
+        "0x2": "NotDeployed",
+        "0x3": "Unused_1",
+        "0x4": "Unused_2",
+        "0x5": "Unused_3",
+        "0x6": "NotSupported",
+        "0x7": "Fault"
+      }
+    },
+    "airbagDriverCurtain": {
+      "id": "0x435",
+      "dlc": 8,
+      "startBit": 11,
+      "bitLength": 3,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: Driver curtain airbag status",
+      "valueMap": {
+        "0x0": "NoEvent",
+        "0x1": "Deployed",
+        "0x2": "NotDeployed",
+        "0x3": "Unused_1",
+        "0x4": "Unused_2",
+        "0x5": "Unused_3",
+        "0x6": "NotSupported",
+        "0x7": "Fault"
+      }
+    },
+    "airbagPassFront": {
+      "id": "0x435",
+      "dlc": 8,
+      "startBit": 43,
+      "bitLength": 3,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: Passenger front airbag status (tracks occupancy by design - suppression)",
+      "valueMap": {
+        "0x0": "NoEvent",
+        "0x1": "Deployed",
+        "0x2": "NotDeployed",
+        "0x3": "Unused_1",
+        "0x4": "Unused_2",
+        "0x5": "Unused_3",
+        "0x6": "NotSupported",
+        "0x7": "Fault"
+      }
+    },
+    "airbagPassSeat": {
+      "id": "0x435",
+      "dlc": 8,
+      "startBit": 48,
+      "bitLength": 3,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: Passenger seat airbag status (tracks occupancy by design - suppression)",
+      "valueMap": {
+        "0x0": "NoEvent",
+        "0x1": "Deployed",
+        "0x2": "NotDeployed",
+        "0x3": "Unused_1",
+        "0x4": "Unused_2",
+        "0x5": "Unused_3",
+        "0x6": "NotSupported",
+        "0x7": "Fault"
+      }
+    },
+    "airbagPassCurtain": {
+      "id": "0x435",
+      "dlc": 8,
+      "startBit": 51,
+      "bitLength": 3,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: Passenger curtain airbag status",
+      "valueMap": {
+        "0x0": "NoEvent",
+        "0x1": "Deployed",
+        "0x2": "NotDeployed",
+        "0x3": "Unused_1",
+        "0x4": "Unused_2",
+        "0x5": "Unused_3",
+        "0x6": "NotSupported",
+        "0x7": "Fault"
+      }
+    },
+    "seatbeltWarning": {
+      "id": "0x60",
+      "dlc": 8,
+      "startBit": 5,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: Byte 0, bit 5 - 0xDC=OFF, 0xEC=ON (multiplexed with buckle sensor)"
+    },
+    "oilPressure": {
+      "id": "0xTBD",
+      "dlc": 8,
+      "startBit": 0,
+      "bitLength": 0,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0.0,
+      "unit": "psi",
+      "comment": "MS-CAN: placeholder for oil pressure signal (ID and bit positions TBD)"
+    },
+    "oilPressureWarning": {
+      "id": "0x250",
+      "dlc": 8,
+      "startBit": 14,
+      "bitLength": 4,
+      "endian": "motorola",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: Oil Pressure Warning - byte 1, bits[6:3] - 1/10=Off, 11=On",
+      "valueMap": {
+        "0x1": "Off_KeyOff",
+        "0xA": "Off_EngineRunning",
+        "0xB": "On"
+      }
+    },
+    "milRequest": {
+      "id": "0x250",
+      "dlc": 8,
+      "startBit": 5,
+      "bitLength": 3,
+      "endian": "motorola",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: MIL (Malfunction Indicator Lamp) request - 1/4=Off, 5=On (solid), 6=Flash",
+      "valueMap": {
+        "0x1": "Off_KeyOff",
+        "0x4": "Off_CodesCleared",
+        "0x5": "On",
+        "0x6": "Flash"
+      }
+    },
+    "celGenericWarning": {
+      "id": "0x2A0",
+      "dlc": 8,
+      "startBit": 16,
+      "bitLength": 8,
+      "endian": "motorola",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "SED",
+      "comment": "MS-CAN: CEL generic warning (values unknown - monitor candump)"
+    },
+    "brakeFault": {
+      "id": "0xTBD",
+      "dlc": 8,
+      "startBit": 0,
+      "bitLength": 0,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0.0,
+      "unit": "psi",
+      "comment": "MS-CAN: placeholder for brake fault signal (ID and bit positions TBD)"
+    },
+    "tcsLamp": {
+      "id": "0x70",
+      "dlc": 8,
+      "startBit": 37,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: 0x070 byte 4 bit 5 (0x20) - TCS/AdvanceTrac lamp (solid = fault, flashing = slip intervention). Was mislabelled absFault; verified 2026-10-22 with AWD fuse pulled (IPC shows TCS fault, not ABS)."
+    },
+    "tcsStatus": {
+      "id": "0x70",
+      "dlc": 8,
+      "startBit": 0,
+      "bitLength": 16,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "comment": "MS-CAN: 0x070 bytes 0-1 - TCS/ESC switch state. Default=0x0098, TCS off=0x10D8, ESC off=0x00B8. Byte 0 bits 1-3 (0x0E) are fault flags (0x0C98 with AWD module offline) and are masked off in CanSocketCAN.",
+      "valueMap": {
+        "152": "AllEnabled",
+        "4312": "TcsDisabled",
+        "184": "EscDisabled",
+        "3736": "TcsFault"
+      }
+    },
+    "tcsButtonPressed": {
+      "id": "0x265",
+      "dlc": 8,
+      "startBit": 0,
+      "bitLength": 8,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "comment": "MS-CAN: 0x265 byte 0 - TCS/ESC button state, bit 0x04 = pressed. ST EA/EE, RS 0A/0E",
+      "valueMap": {
+        "10": "NotPressed",
+        "14": "Pressed",
+        "234": "NotPressed",
+        "238": "Pressed"
+      }
+    },
+    "rsDriveMode": {
+      "id": "0x345",
+      "dlc": 8,
+      "startBit": 32,
+      "bitLength": 16,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "comment": "MS-CAN: 0x345 bytes 4-5 - Focus RS drive mode. Nibbles: B4hi exhaust (6=N,5=S), B4lo suspension (0=N,4=S) + AWD (0=N,1=S,2=Drift), B5hi steering (8=N,9=S), B5lo engine (0=N,1=S). Non-preset combinations = Custom (decoded in CanSocketCAN). RS-only.",
+      "valueMap": {
+        "24704": "Normal",
+        "20881": "Sport",
+        "21905": "Track",
+        "21121": "Drift"
+      }
+    },
+    "rsDriveConfirm": {
+      "id": "0x415",
+      "dlc": 8,
+      "startBit": 0,
+      "bitLength": 24,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "comment": "MS-CAN: 0x415 bytes 0-2 - module confirmation of the 0x345 request. B0 lo steering (0/1), B1 lo engine (0/1), B1 bit4 suspension, B1 0x40 AWD Sport / 0x80 Drift, B2 hi exhaust (9=N,5=S). RS-only."
+    },
+    "rsDriveModeButton": {
+      "id": "0x1B0",
+      "dlc": 8,
+      "startBit": 8,
+      "bitLength": 8,
+      "endian": "littleEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "",
+      "comment": "MS-CAN: 0x1B0 byte 1 - RS Drive Mode button press. 0x5A (90) = released, 0x5E (94) = pressed. RS-only.",
+      "valueMap": {
+        "90": "Released",
+        "94": "Pressed"
+      }
+    },
+    "rsSuspensionButtonPressed": {
+      "id": "0x70",
+      "dlc": 8,
+      "startBit": 63,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: 0x070 byte 7 bit 7 - RS Suspension button. Upper nibble 1X=released, 9X=pressed. RS-only.",
+      "valueMap": {
+        "0": "Released",
+        "1": "Pressed"
+      }
+    },
+    "rsLaunchControl": {
+      "id": "0x225",
+      "dlc": 8,
+      "startBit": 43,
+      "bitLength": 1,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "bool",
+      "comment": "MS-CAN: 0x225 byte 5 bit 3 - RS Launch Control active. Lower nibble _0=Off, _8=On. RS-only.",
+      "valueMap": {
+        "0": "Off",
+        "1": "On"
+      }
+    },
+    "tpms": {
+      "id": "0xTBD",
+      "dlc": 8,
+      "startBit": 0,
+      "bitLength": 0,
+      "endian": "bigEndian",
+      "signed": false,
+      "scale": 0.1,
+      "offset": 0.0,
+      "unit": "psi",
+      "comment": "MS-CAN: placeholder for TPMS signal (ID and bit positions TBD)"
+    }
+  },
+
+  "polledSignals": {
+    "steering_wheel_controls": {
+      "mode":"0x22",
+      "pid":"0x412C",
+      "responseId": "0x728",
+      "bytesReturned": 8,
+      "byteIndex": 4,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "button",
+      "pollRate": 20,
+      "comment": "Ford SWC: 0x00=None, 0x10=Up, 0x08=Down, 0x04=Left, 0x02=Right, 0x80=OK",
+      "buttonMap": {
+        "0x00": "none",
+        "0x10": "up",
+        "0x08": "down",
+        "0x04": "left",
+        "0x02": "right",
+        "0x80": "ok"
+      }
+    },
+    "fuelPercentSmoothed": {
+      "mode":"0x22",
+      "pid":"0x61B1",
+      "responseId": "0x728",
+      "bytesReturned": 8,
+      "byteIndex": 4,
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": "%",
+      "pollRate": 1,
+      "comment": "MS-CAN: IPC smoothed fuel percentage (0-100), 8-bit direct at byte 4. Request 0x720, response 0x728. Use for fuel gauge display, not raw sensor."
+    },
+    "distanceToEmpty": {
+      "mode":"0x22",
+      "pid":"0xDCAA",
+      "requestId": "0x720",
+      "responseId": "0x728",
+      "bytesReturned": 8,
+      "dataLength": 2,
+      "byteIndex": 4,
+      "scale": 0.1,
+      "offset": 0.0,
+      "unit": "km",
+      "pollRate": 1,
+      "comment": "MS-CAN UDS: 0x22 DCAA distance-to-empty. Request 0x720, response 0x728, value in bytes 4-5 with 0.1 km resolution (0-6553.5 km)."
+    }
+  }
+}

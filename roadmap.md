@@ -13,3 +13,10 @@
 - [x] Run backend pytest, frontend Vitest, and live browser verification.
 
 On-device acceptance (external): validate ARM64 wheel installation, desktop autostart, and sustained display performance on the actual Raspberry Pi.
+
+# Offline DigiCluster CAN integration
+- [x] Audit unchanged mappings and add conservative decoding/configuration.
+- [x] Add timestamp-driven recorded CAN provider and restricted WebSocket selection.
+- [x] Extend existing bench diagnostics and offline navigation without dashboard changes.
+- [x] Add synthetic fixtures, execute regressions and end-to-end stream checks.
+- [x] Document configuration, audit, deployment and remaining compatibility limits.

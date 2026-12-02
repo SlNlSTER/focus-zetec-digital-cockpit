@@ -1,0 +1,293 @@
+{
+  "format": "focus-offline-can-policy",
+  "version": 1,
+  "vehicleCompatibility": "unverified Zetec; software fixtures only",
+  "definitions": {
+    "can0.broadcastSignals.rpm": {
+      "status": "software_verified",
+      "extraction": "msb_linear",
+      "target": "rpm"
+    },
+    "can0.broadcastSignals.speedKph": {
+      "status": "software_verified",
+      "extraction": "msb_linear",
+      "target": "speedMph",
+      "conversion": "kmh"
+    },
+    "can0.broadcastSignals.coolant_temp": {
+      "status": "software_verified",
+      "extraction": "msb_linear",
+      "target": "coolantTempC"
+    },
+    "can0.broadcastSignals.baro_pressure": {
+      "status": "software_verified",
+      "extraction": "msb_linear",
+      "target": "barometricPressureKpa"
+    },
+    "can0.broadcastSignals.absIndicator": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "warnings.abs",
+      "booleanMap": {
+        "0": false,
+        "1": true
+      }
+    },
+    "can0.broadcastSignals.tcsIndicator": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "warnings.tractionControl",
+      "booleanMap": {
+        "0": false,
+        "1": true
+      }
+    },
+    "can0.broadcastSignals.ebrake_status": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "booleanMap": {
+        "0": false,
+        "1": true
+      }
+    },
+    "can0.broadcastSignals.lateral_accel": {
+      "status": "software_verified",
+      "extraction": "motorola_sawtooth",
+      "invalidRaw": [
+        1023
+      ]
+    },
+    "can0.broadcastSignals.longitudinal_accel": {
+      "status": "software_verified",
+      "extraction": "motorola_sawtooth",
+      "invalidRaw": [
+        1023
+      ]
+    },
+    "can1.broadcastSignals.odometer": {
+      "status": "software_verified",
+      "extraction": "msb_linear",
+      "target": "trip.odometerMiles",
+      "conversion": "km_to_mi"
+    },
+    "can1.broadcastSignals.ambientTemp": {
+      "status": "unverified",
+      "reason": "Unsigned definition cannot represent subzero temperatures; defer canonical acceptance pending cold-weather validation"
+    },
+    "can1.broadcastSignals.powerModeSupervisor": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "ignitionStatus",
+      "enumMap": {
+        "0": "off",
+        "1": "off",
+        "2": "off",
+        "3": "off",
+        "4": "accessory",
+        "6": "on",
+        "7": "on",
+        "9": "crank"
+      }
+    },
+    "can1.broadcastSignals.doorStatus": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "doorBits": {
+        "driver": 0,
+        "passenger": 1,
+        "rearLeft": 2,
+        "rearRight": 3
+      },
+      "activeLow": true
+    },
+    "can1.broadcastSignals.hoodTrunkStatus": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "doors.boot",
+      "booleanMap": {
+        "0": true,
+        "1": false,
+        "2": true,
+        "3": false
+      },
+      "reason": "Trunk-only interpretation from explicit enum; hood not added to schema"
+    },
+    "can1.broadcastSignals.leftTurnSignal": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "warnings.turnLeft",
+      "booleanMap": {
+        "0": false,
+        "1": true
+      }
+    },
+    "can1.broadcastSignals.rightTurnSignal": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "warnings.turnRight",
+      "booleanMap": {
+        "0": false,
+        "1": true
+      }
+    },
+    "can1.broadcastSignals.highBeamOn": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "warnings.highBeam",
+      "booleanMap": {
+        "0": false,
+        "1": true
+      }
+    },
+    "can1.broadcastSignals.parkingBrakeOn": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "warnings.parkingBrake",
+      "booleanMap": {
+        "0": false,
+        "1": true
+      }
+    },
+    "can1.broadcastSignals.ccStatus": {
+      "status": "software_verified",
+      "extraction": "lsb_linear",
+      "target": "cruiseControlStatus",
+      "enumMap": {
+        "2": "off",
+        "3": "off",
+        "14": "standby",
+        "15": "standby",
+        "7": "active"
+      },
+      "reason": "Paused/transitional have no exact schema equivalent: invalid/unavailable, not invented"
+    },
+    "can1.broadcastSignals.airbagIndicatorRequest": {
+      "status": "software_verified",
+      "extraction": "motorola_sawtooth",
+      "target": "warnings.airbag",
+      "booleanMap": {
+        "128": false,
+        "64": false,
+        "192": true,
+        "208": true
+      }
+    },
+    "can1.broadcastSignals.oilPressureWarning": {
+      "status": "software_verified",
+      "extraction": "motorola_sawtooth",
+      "target": "warnings.oilPressure",
+      "booleanMap": {
+        "1": false,
+        "10": false,
+        "11": true
+      }
+    },
+    "can1.broadcastSignals.milRequest": {
+      "status": "software_verified",
+      "extraction": "motorola_sawtooth",
+      "target": "warnings.checkEngine",
+      "booleanMap": {
+        "1": false,
+        "4": false,
+        "5": true,
+        "6": true
+      }
+    },
+    "can0.polledSignalsMode01.coolant_temp_01": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "target": "coolantTempC"
+    },
+    "can0.polledSignalsMode01.engine_speed_01": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "target": "rpm"
+    },
+    "can0.polledSignalsMode01.vehicle_speed_01": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "target": "speedMph",
+      "conversion": "kmh"
+    },
+    "can0.polledSignalsMode01.baro_pressure_01": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "target": "barometricPressureKpa"
+    },
+    "can0.polledSignalsMode01.load_actual_01": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "target": "engineLoadPct",
+      "scale": 0.39215686274509803,
+      "reason": "Exact comment formula A*100/255 overrides rounded vendor scale in separate policy"
+    },
+    "can0.polledSignalsMode01.throttle_position_01": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "target": "throttlePositionPct",
+      "scale": 0.39215686274509803,
+      "reason": "Exact comment formula A*100/255 overrides rounded vendor scale in separate policy"
+    },
+    "can0.polledSignalsMode01.battery_voltage_01": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "target": "controlModuleVoltageV"
+    },
+    "can0.polledSignalsMode22.ambient_temp_22": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "target": "outsideTempC"
+    },
+    "can0.polledSignalsMode22.lateral_acceleration_22": {
+      "status": "software_verified",
+      "extraction": "response_be"
+    },
+    "can1.polledSignals.fuelPercentSmoothed": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "dataLength": 1,
+      "target": "fuelLevelPct"
+    },
+    "can1.polledSignals.distanceToEmpty": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "dataLength": 2,
+      "target": "rangeMiles",
+      "conversion": "km_to_mi"
+    },
+    "can1.polledSignals.steering_wheel_controls": {
+      "status": "software_verified",
+      "extraction": "response_be",
+      "dataLength": 1,
+      "control": true
+    },
+    "can1.broadcastSignals.headlampSwitch": {
+      "status": "unverified",
+      "reason": "Comment contradicts itself: bits 6-7 versus high-nibble values 0x4_/0x8_/0xC_; excluded"
+    },
+    "can1.broadcastSignals.fogLightOn": {
+      "status": "unverified",
+      "reason": "Front/rear identity not supplied; neither lamp inferred"
+    },
+    "can1.broadcastSignals.seatbeltWarning": {
+      "status": "unverified",
+      "reason": "Multiplexed buckle signal; discriminator not supplied"
+    },
+    "can0.broadcastSignals.accel_pedal_position": {
+      "status": "unverified",
+      "reason": "little metadata conflicts with explicit big-endian nibble formula; pedal is not throttle"
+    },
+    "can0.broadcastSignals.steering_angle": {
+      "status": "unverified",
+      "reason": "Offset -1454.9 differs from -32768*0.0444=-1454.8992; empirical scale uncertain"
+    },
+    "can0.polledSignalsMode22.ac_pressure_22": {
+      "status": "unverified",
+      "reason": "Scale 2 kPa conflicts with signed comment/PSI formula; signed flag absent"
+    },
+    "can1.broadcastSignals.batteryIndicator": {
+      "status": "unverified",
+      "reason": "Four-bit start 10 lacks independently corroborated extraction convention"
+    }
+  }
+}

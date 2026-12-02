@@ -40,3 +40,6 @@ use the editor.
 - Use one backend worker with an event-loop connection cap and a receive task; disconnects must release slots promptly.
 - Keep standalone process supervision under deploy/ using Python's standard library and owned process groups; this avoids hosted-runtime dependencies and prevents shutdown from killing unrelated browser sessions.
 - Give explicit launch-query endpoints precedence over saved browser preferences without persisting them; local kiosk launches must not inherit a stale remote endpoint.
+- Keep vendor CAN mappings immutable and interpretations in a separate allowlist; ambiguous endian/semantic definitions must never populate accepted telemetry.
+- Decode offline CAN into a strict adapter before the existing replay transport; sparse event caches preserve source age and reset at loops without simulator fallback.
+- Carry bounded optional CAN diagnostics outside measurement health counts and gate prerecorded UI actions separately from telemetry overrides; navigation never transmits messages.

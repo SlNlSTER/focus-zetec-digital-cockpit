@@ -396,3 +396,102 @@ backend/.venv/bin/python -m pytest backend/tests deploy/tests -q
 Tests cover unavailable/zero/out-of-range values, per-sample timestamps/validity, warning tri-state/type/freshness, nullable trip data, malformed/duplicate/out-of-order frames, simulator isolation, external-source persistence, connection timeouts, retry backoff/cancellation, crash/reconnection, origin denial, connection limits, disconnect slot cleanup and provider failure. For fully offline test runs also pre-download `requirements-test.txt` into the ARM64 wheelhouse and cache the JavaScript dev dependencies before disconnecting.
 
 See `docs/INSTRUMENT_CLUSTER.md` for design notes. The bench prototype is neither production vehicle software nor a substitute for a certified physical instrument cluster.
+
+## DigiCluster offline CAN decoding and replay
+
+The supplied `can0_hs.json` and `can1_ms.json` are preserved unchanged under `backend/app/can/mappings/`. **They are ST/RS definitions, not validated Zetec mappings.** The separate `backend/app/can/compatibility.json` allowlist records software-tested extraction conventions, unit corrections and exclusions. See [the complete mapping audit](docs/CAN_MAPPING_AUDIT.md) for all 180 definitions, source networks, telemetry associations, statuses, ambiguity and checksums.
+
+No hardware adapter, live vehicle connection, CAN transmission, diagnostic request/polling, outgoing IPC message, module control or mileage writing is implemented. The factory IPC must remain functional; this is a supplementary offline bench display. Existing simulator, CSV/JSON recordings, WebSocket and browser JSON-loopback modes are unchanged. Existing boost support remains, but the CAN provider never populates it.
+
+### Recording format and explicit selection
+
+Place CAN recordings in the existing root `recordings/` directory. This new provider accepts **only** versioned JSON offline event recordings, not vendor mapping dictionaries or CSV telemetry files:
+
+```json
+{
+  "format": "focus-offline-can-recording",
+  "version": 1,
+  "sourceId": "my-offline-bench-log",
+  "frames": [
+    { "timestampMs": 0, "network": "can0", "id": "0x90", "data": "00 00 CA 00 A1 F4 00 00" },
+    { "timestampMs": 30, "network": "can1", "id": "0x728", "data": "04 62 61 B1 4B 00 00 00" }
+  ]
+}
+```
+
+`timestampMs` is finite nonnegative source milliseconds; intervals are preserved, with the first timestamp normalized to zero. `network` is explicitly `can0` or `can1`; IDs may be hexadecimal strings or integers; `data` may be a hex byte string or an integer byte array. A `valid: false` record explicitly invalidates matched measurements. Missing/truncated data is never zero-filled. All diagnostic records include the full classic CAN PCI/service/PID payload. Only matching recorded positive single-frame responses are decoded; no polling or ISO-TP flow control occurs. Unknown/unverified definitions remain null; malformed rows are counted, and an unusable recording fails without simulator fallback.
+
+Start the existing backend normally and select:
+
+```text
+ws://127.0.0.1:8765/ws/telemetry?provider=can-replay&recording=focus-can-synthetic.json&rate=1&loop=true
+```
+
+`provider=can-replay` is explicit; ordinary `?recording=...csv/json` retains its previous behavior. `rate` supports 0.25–4, including 0.5/1/2; `loop=false` holds final samples with their original ages so they become stale. Read-only policy, origin validation, four-connection cap, filename traversal protection and localhost binding are unchanged. `/health` reports the default environment-selected provider, not a separate WebSocket client's query-selected provider.
+
+### Windows PowerShell commands
+
+From the repository root, after the existing one-time dependency preparation:
+
+```powershell
+# Execute all backend and deployment tests, including CAN tests:
+backend\.venv\Scripts\python.exe -m pytest backend\tests deploy\tests -q
+bunx vitest run --maxWorkers=2
+
+# Select recorded CAN as the default backend provider:
+$env:TELEMETRY_PROVIDER = "can-replay"
+$env:TELEMETRY_RECORDING = "focus-can-synthetic.json"
+backend\.venv\Scripts\python.exe backend\run.py
+
+# In a second PowerShell window:
+Invoke-RestMethod http://127.0.0.1:8765/health
+# In the existing Bench console, set the WebSocket URL to the explicit URL above.
+# Inspector shows mapping review; Recordings shows backend playback progress.
+```
+
+For the existing single-command production kiosk launcher, after preparing the production static frontend:
+
+```powershell
+$env:TELEMETRY_PROVIDER = "can-replay"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\start-windows.ps1 -Recording focus-can-synthetic.json -Rate 1
+# Clean stop from another PowerShell window:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\start-windows.ps1 -Stop
+# Remove the new default when returning to standard simulated/CSV modes:
+Remove-Item Env:TELEMETRY_PROVIDER -ErrorAction SilentlyContinue
+Remove-Item Env:TELEMETRY_RECORDING -ErrorAction SilentlyContinue
+```
+
+The supervisor passes the environment to its owned backend; no launcher rewrite is needed. An invalid CAN default recording fails visibly rather than silently becoming simulated. Query selection and the environment configuration are read-only file selection, not vehicle commands.
+
+### Raspberry Pi OS offline release
+
+The existing `cp -a backend deploy recordings release/` includes both vendor mapping files, separate policy and synthetic CAN recording. Do not copy only Python files: the JSON mapping/policy files are runtime dependencies. No new Python dependency is needed; retain the existing pinned wheelhouse.
+
+For the existing service, create a default-provider override:
+
+```bash
+sudo mkdir -p /etc/systemd/system/focus-telemetry.service.d
+printf '[Service]\nEnvironment=TELEMETRY_PROVIDER=can-replay\nEnvironment=TELEMETRY_RECORDING=focus-can-synthetic.json\n' | \
+  sudo tee /etc/systemd/system/focus-telemetry.service.d/can-replay.conf
+sudo systemctl daemon-reload
+sudo systemctl restart focus-telemetry
+curl --fail http://127.0.0.1:8765/health
+# Return to the previous default mode:
+sudo rm /etc/systemd/system/focus-telemetry.service.d/can-replay.conf
+sudo systemctl daemon-reload
+sudo systemctl restart focus-telemetry
+```
+
+The kiosk remains on the existing local WebSocket endpoint, which now uses the configured recorded CAN default. Retain existing clean-stop instructions and validate display performance on the actual Pi.
+
+### Diagnostics, validity and UI navigation
+
+Use **Bench → Inspector** for searchable/filterable CAN definitions, format/version/files, provider/origin, software validation statuses, raw decoded values/units, canonical missing/invalid/stale states, independent measurement timestamps, rejected-record count and playback progress. Unsupported or unverified entries never become accepted telemetry. **Bench → Recordings** also shows backend elapsed/total/rate; its existing Play/Pause/CSV mapping controls operate on browser recordings, not the remote read-only backend.
+
+Raw RPM/speed/coolant, odometer, active-low doors/boot, power mode, reviewed lamps, limited cruise states and recorded smoothed fuel/range responses populate existing nullable schema fields. Headlamp/fog ambiguity, subzero ambient broadcast, missing warnings, gear/shift, trip/fuel economy and performance definitions remain unavailable. No plausible substitutes or warning-off defaults are generated. Outside temperature may be decoded from the reviewed recorded diagnostic response.
+
+Arrow keys / Enter navigate the existing custom trip views only. **Prerecorded UI navigation** in Inspector explicitly opts into edge-triggered recorded steering-button actions; it is off by default and requires a local recorded CAN replay endpoint. This opt-in is separate from telemetry override mode. It neither sends WebSocket messages nor changes the original IPC's settings. Held button responses are not executed repeatedly; crossed events are queued, loops reset replay state, and event identity prevents duplicate UI actions.
+
+Playback uses monotonic deltas, consumes every crossed network event, and stores each sample's source-derived timestamp once. Faster playback compresses source intervals but never refreshes held measurements on emission. Diagnostics are capped and normally sent twice per second; the dashboard's design and existing smooth needle rendering are unchanged.
+
+**Outstanding:** software-test success does not establish Zetec compatibility. Real-vehicle definitions, Windows desktop behavior, Pi kiosk performance and a complete target production-static release still require independent validation. Headlamp/fog/subzero/multiplexed/placeholder definitions remain intentionally unresolved; no hardware communication is added to resolve them.

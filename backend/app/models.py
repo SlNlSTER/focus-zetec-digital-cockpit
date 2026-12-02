@@ -105,6 +105,37 @@ class TripComputer(StrictModel):
     avgSpeedMph: int | None = Field(default=None, ge=0, le=160)
     driveTimeSec: int | None = Field(default=None, ge=0, le=9007199254740991)
 
+class CanMappingEntry(StrictModel):
+    key: str = Field(max_length=160)
+    network: Literal["can0", "can1"]
+    name: str = Field(max_length=100)
+    target: str = Field(max_length=100)
+    unit: str = Field(max_length=32)
+    definitionStatus: Literal["software_verified", "unverified", "unsupported", "disabled"]
+    validity: Validity
+    value: float | int | None = None
+    timestamp: int | None = Field(default=None, gt=0, le=9007199254740991)
+    reason: str = Field(max_length=240)
+
+class OfflineNavigationEvent(StrictModel):
+    id: str = Field(min_length=1, max_length=64)
+    action: Literal["up", "down", "left", "right", "ok"]
+    timestamp: int = Field(gt=0, le=9007199254740991)
+
+class CanDiagnostics(StrictModel):
+    format: Literal["dcv2-can-mapping"]
+    version: Literal[1]
+    files: list[str] = Field(max_length=2)
+    definitionCount: int = Field(ge=0, le=256)
+    entries: list[CanMappingEntry] = Field(max_length=256)
+    malformedRecords: int = Field(ge=0)
+    conflicts: int = Field(ge=0)
+    elapsedMs: float = Field(ge=0)
+    durationMs: float = Field(ge=0)
+    rate: float = Field(ge=0.25, le=4)
+    finished: StrictBool
+    events: list[OfflineNavigationEvent] = Field(default_factory=list, max_length=64)
+
 class TelemetryFrame(StrictModel):
     timestamp: int = Field(..., gt=0, le=9007199254740991)
     sequence: int = Field(..., ge=0, le=9007199254740991)
@@ -140,6 +171,7 @@ class TelemetryFrame(StrictModel):
     doorValidity: dict[DoorKey, Validity] = Field(default_factory=dict)
     tripTimestamps: dict[TripKey, int] = Field(default_factory=dict)
     tripValidity: dict[TripKey, Validity] = Field(default_factory=dict)
+    canDiagnostics: CanDiagnostics | None = None
 
     @model_validator(mode="after")
     def measurement_metadata(self) -> TelemetryFrame:
@@ -163,6 +195,12 @@ class TelemetryFrame(StrictModel):
             for msg in self.messages:
                 if msg.timestamp > self.timestamp:
                     raise ValueError("Warning message timestamp cannot be later than the frame")
+        if self.canDiagnostics is not None:
+            for entry in self.canDiagnostics.entries:
+                if entry.timestamp is not None and entry.timestamp > self.timestamp:
+                    raise ValueError("CAN measurement timestamp cannot be later than frame")
+            if any(event.timestamp > self.timestamp for event in self.canDiagnostics.events):
+                raise ValueError("Navigation event timestamp cannot be later than frame")
         return self
 
 class HealthResponse(StrictModel):

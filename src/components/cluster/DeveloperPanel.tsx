@@ -24,6 +24,8 @@ interface DeveloperPanelProps {
   open: boolean;
   onClose: () => void;
   onReplayStartup: () => void;
+  navigationEnabled: boolean;
+  onNavigationEnabledChange: (enabled: boolean) => void;
 }
 
 const THEMES: ClusterTheme[] = ["normal", "sport", "eco", "night"];
@@ -97,7 +99,7 @@ const MESSAGE_PRESETS: Omit<VehicleWarningMessage, "timestamp">[] = [
   { id: "msg-ass", code: "IPC-ASS-ACT", severity: "info", title: "Auto Start-Stop Active", detail: "Depress clutch to restart engine.", active: true },
 ];
 
-export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPanelProps) {
+export function DeveloperPanel({ open, onClose, onReplayStartup, navigationEnabled, onNavigationEnabledChange }: DeveloperPanelProps) {
   const [tab, setTab] = useState<"controls" | "recordings" | "inspector">("controls");
   const {
     telemetry,
@@ -228,9 +230,14 @@ export function DeveloperPanel({ open, onClose, onReplayStartup }: DeveloperPane
               {wsStatusMessage}
             </div>
           )}
+          {telemetry.canDiagnostics && (
+            <div className="cluster-mono text-[11px] text-muted-foreground">
+              CAN definitions: {telemetry.canDiagnostics.definitionCount} · Zetec compatibility unverified
+            </div>
+          )}
         </section>
 
-        {tab === "inspector" && <TelemetryInspector telemetry={telemetry} />}
+        {tab === "inspector" && <TelemetryInspector telemetry={telemetry} navigationEnabled={navigationEnabled} onNavigationEnabledChange={onNavigationEnabledChange} />}
         {tab === "recordings" && <RecordingPanel />}
 
         {tab === "controls" && (

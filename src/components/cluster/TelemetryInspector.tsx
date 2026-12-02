@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CanMappingDiagnostics } from "./CanMappingDiagnostics";
 import {
   SIGNAL_CATALOG,
   type DiagnosticSourceType,
@@ -53,7 +54,11 @@ function formatValue(val: unknown): string {
   return String(val);
 }
 
-export function TelemetryInspector({ telemetry }: { telemetry: ProcessedTelemetry }) {
+export function TelemetryInspector({ telemetry, navigationEnabled = false, onNavigationEnabledChange }: {
+  telemetry: ProcessedTelemetry;
+  navigationEnabled?: boolean;
+  onNavigationEnabledChange?: (enabled: boolean) => void;
+}) {
   const [category, setCategory] = useState<"all" | SignalCategory>("all");
   const rows =
     category === "all"
@@ -62,6 +67,7 @@ export function TelemetryInspector({ telemetry }: { telemetry: ProcessedTelemetr
 
   return (
     <div className="space-y-3">
+      <CanMappingDiagnostics telemetry={telemetry} navigationEnabled={navigationEnabled} {...(onNavigationEnabledChange ? { onNavigationEnabledChange } : {})} />
       <div className="flex flex-wrap gap-1">
         {CATEGORIES.map((c) => (
           <button

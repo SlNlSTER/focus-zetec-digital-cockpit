@@ -8,6 +8,8 @@ from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from app.models import DriveScenario, HealthResponse
 from pathlib import Path
+from typing import Literal
+from app.providers import CanReplayTelemetryProvider
 from app.providers import RecordedTelemetryProvider, SimulatedEcoBoostProvider, TelemetryProvider
 
 logger = logging.getLogger("telemetry")
@@ -32,8 +34,19 @@ def create_provider(
     *,
     playback_rate: float = 1.0,
     loop: bool = True,
+    provider: Literal["default", "can-replay"] = "default",
 ) -> TelemetryProvider:
+    selected_provider = provider if provider != "default" else os.environ.get("TELEMETRY_PROVIDER", "default")
+    if selected_provider not in ("default", "can-replay"):
+        raise ValueError("Unknown offline provider")
     selected_recording = recording if recording is not None else os.environ.get("TELEMETRY_RECORDING")
+    if selected_provider == "can-replay":
+        if not selected_recording:
+            raise ValueError("CAN replay requires an explicit offline recording")
+        candidate = _resolve_recording_path(selected_recording.strip())
+        if candidate.suffix.lower() != ".json":
+            raise ValueError("CAN replay requires JSON event records")
+        return CanReplayTelemetryProvider.from_file(candidate, loop=loop, playback_rate=playback_rate)
     if selected_recording:
         candidate = _resolve_recording_path(selected_recording.strip())
         return RecordedTelemetryProvider.from_file(candidate, loop=loop, playback_rate=playback_rate)
@@ -57,7 +70,8 @@ def create_app(*, allowed_origins: list[str] | None = None, max_connections: int
                                   hz: int = Query(default=30, ge=1, le=60),
                                   recording: str | None = Query(default=None),
                                   rate: float = Query(default=1.0, ge=0.25, le=4.0),
-                                  loop: bool = Query(default=True)) -> None:
+                                  loop: bool = Query(default=True),
+                                  provider: Literal["default", "can-replay"] = Query(default="default")) -> None:
         # CORS middleware does not secure WebSockets. Deny missing/null/foreign origins.
         if websocket.headers.get("origin") not in origins:
             await websocket.close(code=1008, reason="Origin not allowed")
@@ -71,10 +85,10 @@ def create_app(*, allowed_origins: list[str] | None = None, max_connections: int
         sender: asyncio.Task | None = None
         try:
             await websocket.accept()
-            if recording is not None or os.environ.get("TELEMETRY_RECORDING"):
-                provider = create_provider(scenario, recording, playback_rate=rate, loop=loop)
+            if provider != "default" or recording is not None or os.environ.get("TELEMETRY_RECORDING") or os.environ.get("TELEMETRY_PROVIDER"):
+                telemetry_provider = create_provider(scenario, recording, playback_rate=rate, loop=loop, provider=provider)
             else:
-                provider = create_provider(scenario)
+                telemetry_provider = create_provider(scenario)
 
             async def receive_only_disconnects() -> None:
                 while True:
@@ -92,7 +106,7 @@ def create_app(*, allowed_origins: list[str] | None = None, max_connections: int
                 while True:
                     now_perf = time.perf_counter()
                     now_ms = int(time.time() * 1000)
-                    frame = provider.sample(dt_sec=now_perf - last_perf, now_ms=now_ms)
+                    frame = telemetry_provider.sample(dt_sec=now_perf - last_perf, now_ms=now_ms)
                     last_perf = now_perf
                     if frame.sequence <= last_sequence or frame.timestamp < last_timestamp:
                         raise ValueError("Provider emitted duplicate or out-of-order frame")

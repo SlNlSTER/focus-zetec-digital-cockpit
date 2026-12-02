@@ -36,6 +36,7 @@ const TS_FORMATS: TimestampFormat[] = [
 export function RecordingPanel() {
   const {
     source,
+    telemetry,
     setSource,
     recordingName,
     recordingFormat,
@@ -76,7 +77,7 @@ export function RecordingPanel() {
       if (recordingColumns.includes(prev.column)) return prev;
       const preferred =
         recordingColumns.find((col) => col !== mappingConfig.timestampColumn) ??
-        recordingColumns[0]!;
+        recordingColumns[0] ?? "";
       return { ...prev, column: preferred };
     });
   }, [recordingColumns, mappingConfig.timestampColumn]);
@@ -100,6 +101,14 @@ export function RecordingPanel() {
 
   return (
     <div className="space-y-4">
+      {telemetry.canDiagnostics && (
+        <section aria-label="Backend CAN playback progress" className="space-y-1 border-b border-border pb-3 text-xs">
+          <div className="font-semibold text-foreground">Offline CAN replay · RECORDED</div>
+          <div className="cluster-mono text-muted-foreground">
+            {formatPlaybackTime(telemetry.canDiagnostics.elapsedMs)} / {formatPlaybackTime(telemetry.canDiagnostics.durationMs)} · {telemetry.canDiagnostics.rate.toFixed(1)}x · {telemetry.canDiagnostics.finished ? "FINISHED" : telemetry.connectionState.toUpperCase()}
+          </div>
+        </section>
+      )}
       {source !== "recorded" && (
         <Button
           variant="ghost"
